@@ -50,6 +50,11 @@ All data is kept in `instance/aws_project.db` in this folder — back up that fi
 
 To let colleagues on the same office network use it, they open `http://<your-computer-IP>:5000` (your firewall must allow port 5000).
 
+**Try it with dummy data:** double-click **`run_demo_windows.bat`** (Windows) or run **`./run_demo_mac_linux.sh`** (Mac/Linux).
+It opens http://localhost:5001 with 30 made-up tasks, 6 users, destination lookups and announcements, kept in a separate `instance/demo.db` — your real data is not touched.
+Log in as `admin` (Admin), `sara` (Team Lead), `jane` (Specialist), `raj`, `mei` or `carlo` (Associates); every demo password is `demo1234`.
+Delete `instance/demo.db` to start the demo again from scratch.
+
 Manual start, if you prefer:
 ```bash
 python -m venv .venv

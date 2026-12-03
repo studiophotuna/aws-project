@@ -397,6 +397,8 @@ def register_routes(app):
         if current_user.is_lead:
             for u in pics:
                 mine = Task.query.filter_by(pic_id=u.id)
+                if u.is_lead and not mine.count():
+                    continue  # leads only appear when they hold tasks themselves
                 summary.append({"user": u, **{s: mine.filter_by(status=s).count() for s in STATUSES[1:]}})
         unassigned = Task.query.filter_by(pic_id=None).count()
         filtered = any(v for k, v in request.args.items())
@@ -763,7 +765,7 @@ def _cell(field, value):
         return None
     if field["type"] == "date" and str(value).upper() in NA_VALUES:
         return "NA"
-    if field["key"] in ("stt", "supplier_voucher", "asset_id_cnu", "aws_payment_month", "posting_month", "posting_year",
+    if field["key"] in ("stt", "week", "supplier_voucher", "asset_id_cnu", "aws_payment_month", "posting_month", "posting_year",
                         "document_number", "reference_document_number") \
             and re.fullmatch(r"[1-9]\d{0,14}", str(value)):
         return int(value)  # numbers in the tracker; keeps long STTs from showing as 7.03E+13
