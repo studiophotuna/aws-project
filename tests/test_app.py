@@ -162,3 +162,38 @@ def test_specialist_allocates_to_associates(tmp_path, monkeypatch):
     home = c.get("/")
     assert home.status_code == 200 and b"Find tasks" in home.data
     assert b"S1" not in c.get("/tasks?f_stt=S1").data.split(b"<tbody")[1]  # not their own task
+
+
+def test_export_tracker_layout(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_PROJECT_NO_AUTOAPP", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path/'x.db'}")
+    import io
+    from openpyxl import load_workbook
+    from app import create_app
+    from fields import FIELDS, SHEET_EXTRA, sheet_header
+    from models import Task, db
+    app = create_app()
+    app.config.update(TESTING=True)
+    with app.app_context():
+        db.session.add_all([
+            Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG1", "priority": "Priority Upload",
+                       "last_ath": "NA", "wl_date": "2026-07-30", "aws_payment_month": "202611"}),
+            Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG2"}),
+            Task(data={"stt": "123", "gbs_invoice_number": "SG3"}),
+        ])
+        db.session.commit()
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "ChangeMe123!"})
+    ws = load_workbook(io.BytesIO(c.get("/export").data)).active
+    assert ws["A1"].value is None                                   # blank first row, headers in row 2
+    assert [x.value for x in ws[2]] == [sheet_header(f) for f in FIELDS] + SHEET_EXTRA
+    assert ws["A2"].fill.fgColor.rgb.endswith("CAEDFB") and ws["F2"].fill.fgColor.rgb.endswith("0070C0")
+    assert ws["Y3"].value == 70297011544473 and ws["Y3"].number_format == "0"
+    assert ws["AL3"].value == "NA" and ws["B3"].font.color.rgb.endswith("FF0000")
+    assert [ws.cell(r, 58).value for r in (3, 4, 5)] == ["Duplicate", "Duplicate", "Unique"]
+    assert {str(k.sqref) for k in ws.conditional_formatting._cf_rules} == {"R2:R5", "Y2:Z5"}
+    # the exported file imports back cleanly (headers are recognised)
+    t = c.get("/import").data.split(b'name="csrf" value="')[1].split(b'"')[0].decode()
+    out = io.BytesIO(c.get("/export").data)
+    r = c.post("/import", data={"csrf": t, "match_on": "gbs_invoice_number", "file": (out, "back.xlsx")}, follow_redirects=True)
+    assert b"0 created, 3 updated" in r.data

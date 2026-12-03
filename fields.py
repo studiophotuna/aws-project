@@ -31,25 +31,27 @@ GROUPS = {
 }
 
 LEVELS = ["High", "Medium", "Low"]
+PRIORITIES = ["Priority Upload"] + LEVELS
+MONTH_NUMBERS = [str(m) for m in range(1, 13)]  # Posting Month, as in the tracker (9 = September)
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
 # Placeholder lists - replace with the real values used by the team.
 COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Approved",
                   "Billed - Disputed", "Billed - Abandoned"]
-FILE_TYPES = ["Over", "Standard"]
+FILE_TYPES = ["Over", "Standard", "Handover"]
 MODES = ["Air", "Ocean", "Road", "Courier"]
 
 
-def F(key, label, group, type="text", options=None, formula=False):
+def F(key, label, group, type="text", options=None, formula=False, pattern=None, hint=None):
     return {"key": key, "label": label, "group": group, "type": type,
-            "options": options or [], "formula": formula}
+            "options": options or [], "formula": formula, "pattern": pattern, "hint": hint}
 
 
 FIELDS = [
     # Formulated
     F("bwc", "BWC", "formulated", "date", formula=True),  # = Billing Window Close Date
     # Manual update PIC
-    F("priority", "Priority", "manual_pic", "select", LEVELS),
+    F("priority", "Priority", "manual_pic", "select", PRIORITIES),
     F("manual_coupa_submission_date", "Manual Coupa Submission date", "manual_pic", "date"),
     F("pic_manual_creation_upload", "PIC Manual Creation and Upload", "manual_pic"),
     # Formulated
@@ -74,7 +76,8 @@ FIELDS = [
     F("date_contact_countries", "Date of contact to countries (SG E-BILL)", "pic_task", "date"),
     # External lookup
     F("coupa_status", "Coupa Status Drop Down", "external_lookup", "select", COUPA_STATUSES),
-    F("aws_payment_month", "AWS Payment Month", "external_lookup", "select", MONTHS),
+    F("aws_payment_month", "AWS Payment Month", "external_lookup", pattern=r"20\d\d(0[1-9]|1[0-2])",
+      hint="Year and month as YYYYMM, e.g. 202611"),
     # Tango source
     F("fup", "FUP", "tango_source"),
     F("stt", "STT", "tango_source"),
@@ -110,7 +113,7 @@ FIELDS = [
     F("document_number", "Document Number (IP number)", "manual_only"),
     F("reference_document_number", "Reference document number", "manual_only"),
     F("document_date", "Document Date", "manual_only", "date"),
-    F("posting_month", "Posting Month Drop down", "manual_only", "select", MONTHS),
+    F("posting_month", "Posting Month Drop down", "manual_only", "select", MONTH_NUMBERS),
     F("posting_year", "Posting Year", "manual_only", "number"),
     F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number"),
     F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number"),
@@ -118,6 +121,51 @@ FIELDS = [
 
 FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
 DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
+
+# Dates may also be "NA" (not applicable), as in the tracker.
+NA_VALUES = {"NA", "N/A", "N.A."}
+
+# ---- Excel output: same layout as the team's tracker (sample "Book33.xlsx") ----
+# Header text per column, in tracker order. Date columns carry the DD,MM,YYY note.
+SHEET_HEADERS = {
+    "wl_date": "WL Date\nDD,MM,YYY", "gbs_inv_date": "GBS Inv Date\nDD,MM,YYY",
+    "updated_as_of": "Updated as of :", "country_comments": "Country Comments\n(SG E-BILL)",
+    "date_contact_countries": "Date of contact to countries\n(SG E-BILL)", "pup": "PUP\nDD,MM,YYY",
+    "file_type": "File Type\n(over / Standard)", "last_pod_atd": "Last POD / ATD (over)\nDD,MM,YYY",
+    "last_ath": "Last ATH\nDD,MM,YYY", "last_spc": "Last SPC\nDD,MM,YYY", "last_riw": "Last RIW\nDD,MM,YYY",
+    "bwc_date": "Billing Window Close Date Formula\nDD,MM,YYY", "invoicing_partner_name": "Invoicing Partner Name ",
+    "invoicing_partner_id": "Invoicing Partner ID ", "document_number": "Document Number\n(IP number)",
+}
+SHEET_EXTRA = ["Duplicate check", "date Inserted"]  # added after Amount Billed to AWS
+
+# Header colours: (fill, font colour) per band, plus yellow-font exceptions.
+SHEET_STYLE = {
+    "formulated_band": ("CAEDFB", "FF0000"),   # BWC .. Country Code
+    "external_band": ("C0E6F5", "000000"),     # Coupa Status, AWS Payment Month
+    "main": ("0070C0", "FFFFFF"),
+    "extra": ("44B3E1", "FF0000"),             # Duplicate check, date Inserted
+}
+SHEET_YELLOW = {"tango_module", "file_type", "region", "country_abbreviation", "country", "document_number"}
+SHEET_WIDTHS = {  # column letter -> width, copied from the sample
+    "A": 10.1, "B": 13.3, "C": 8.4, "E": 9.0, "F": 7.3, "G": 6.6, "H": 9.1, "K": 11.0, "L": 9.0, "M": 8.4,
+    "N": 6.1, "O": 7.4, "P": 17.6, "Q": 8.7, "R": 11.7, "S": 78.1, "T": 198.4, "U": 8.4, "V": 15.0, "W": 8.9,
+    "X": 12.0, "Y": 15.1, "Z": 12.0, "AA": 11.0, "AB": 5.4, "AC": 10.1, "AD": 9.1, "AE": 9.3, "AG": 40.3,
+    "AH": 7.1, "AI": 9.3, "AJ": 9.4, "AK": 9.1, "AM": 9.0, "AO": 10.1, "AP": 14.7, "AQ": 8.3, "AR": 9.0,
+    "AT": 9.1, "AU": 9.0, "AW": 8.0, "AY": 11.0, "BA": 9.1, "BB": 8.7, "BD": 8.6, "BG": 8.1,
+}
+
+
+def sheet_header(field):
+    return SHEET_HEADERS.get(field["key"], field["label"])
+
+
+def sheet_band(field):
+    if field["group"] in ("formulated", "manual_pic"):
+        return "formulated_band"
+    if field["group"] == "external_lookup":
+        return "external_band"
+    return "main"
+
 
 # Columns shown in the task list tables (keep short).
 LIST_COLUMNS = ["stt", "bwc", "priority", "pic", "week", "wl_date", "hawb", "project_id",

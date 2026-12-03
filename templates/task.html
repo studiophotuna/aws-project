@@ -51,10 +51,13 @@
             {% elif f.type == 'textarea' %}
               <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>
             {% elif f.type == 'date' %}
-              <input name="{{ f.key }}" class="date" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[\/,.\-]\d{1,2}[\/,.\-]\d{4}" autocomplete="off">
-              <span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}</span>
+              <input name="{{ f.key }}" class="date" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[\/,.\-]\d{1,2}[\/,.\-]\d{4}|[Nn]\/?[Aa]" autocomplete="off">
+              <span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}, or NA</span>
             {% elif f.type == 'number' %}
               <input name="{{ f.key }}" value="{{ value }}" inputmode="decimal" pattern="-?[\d,]*\.?\d*">
+            {% elif f.pattern %}
+              <input name="{{ f.key }}" class="date" value="{{ value }}" pattern="{{ f.pattern }}" placeholder="YYYYMM" inputmode="numeric" autocomplete="off">
+              <span class="tip">{{ f.hint }}</span>
             {% else %}
               <input name="{{ f.key }}" value="{{ value }}">
             {% endif %}

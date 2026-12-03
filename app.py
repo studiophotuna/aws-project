@@ -1,5 +1,6 @@
 """AWS Project - billing task allocation and tracking web app."""
 import csv
+import re
 import io
 import os
 import secrets
@@ -10,9 +11,13 @@ from flask import (Flask, abort, flash, redirect, render_template, request,
 from flask_login import (LoginManager, current_user, login_required,
                          login_user, logout_user)
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.formatting.rule import Rule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles.differential import DifferentialStyle
+from openpyxl.utils import get_column_letter
 
-from fields import (COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
+from fields import (MONTHS, NA_VALUES, SHEET_EXTRA, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
+                    COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
@@ -53,7 +58,11 @@ def create_app(test_config=None):
         for t in Task.query.all():
             d = t.data or {}
             if d.get("bwc", "") != (d.get("bwc_date") or ""):
-                t.data = {**d, "bwc": d.get("bwc_date") or ""}
+                d = {**d, "bwc": d.get("bwc_date") or ""}
+                t.data = d
+            # Posting Month is now the month number, as in the tracker.
+            if d.get("posting_month") in MONTHS:
+                t.data = {**d, "posting_month": str(MONTHS.index(d["posting_month"]) + 1)}
         db.session.commit()
 
     register_routes(app)
@@ -73,6 +82,8 @@ def lead_required():
 
 
 def display_value(key, value):
+    if key in DATE_KEYS and str(value or "").strip().upper() in NA_VALUES:
+        return "NA"
     if key in DATE_KEYS:
         try:
             return fmt_date(parse_date(value))
@@ -98,7 +109,7 @@ def task_locked(task, user=None):
     return bool(task) and (task.data or {}).get("coupa_status") == LOCK_STATUS and not user.is_lead
 
 
-def set_fields(task, values, user):
+def set_fields(task, values, user, stamp=True):
     """Validate & store submitted values. Returns list of error messages."""
     if task_locked(task, user):
         return [LOCK_MESSAGE]
@@ -109,7 +120,19 @@ def set_fields(task, values, user):
         if key not in values or not editable_by(f, user.role):
             continue
         raw = (values.get(key) or "").strip()
-        if f["type"] == "date" and raw:
+        if f["type"] == "date" and raw.upper() in NA_VALUES:
+            raw = "NA"
+        elif key == "posting_month" and raw:
+            names = {m.lower(): str(i + 1) for i, m in enumerate(MONTHS)} | {m[:3].lower(): str(i + 1) for i, m in enumerate(MONTHS)}
+            raw = names.get(raw.lower(), raw.lstrip("0") or raw)
+            if raw.endswith(".0"):
+                raw = raw[:-2]
+        if f.get("pattern") and raw and not re.fullmatch(f["pattern"], raw.removesuffix(".0")):
+            errors.append(f"{f['label']}: '{raw}' is not valid ({f['hint']})")
+            continue
+        elif f.get("pattern") and raw:
+            raw = raw.removesuffix(".0")
+        if f["type"] == "date" and raw and raw != "NA":
             try:
                 raw = parse_date(raw).isoformat()
             except ValueError as e:
@@ -132,7 +155,10 @@ def set_fields(task, values, user):
             data[key] = raw
     if errors:
         return errors
-    data["updated_as_of"] = date.today().isoformat()
+    if stamp:  # imports keep the "Updated as of" date from the file when it has one
+        data["updated_as_of"] = date.today().isoformat()
+    elif _safe_date(values.get("updated_as_of")):
+        data["updated_as_of"] = _safe_date(values["updated_as_of"]).isoformat()
     task.data = data
     task.updated_at = datetime.utcnow()
     task.updated_by_id = user.id
@@ -234,6 +260,8 @@ for _f in FIELDS:
     HEADER_MAP[_norm(_f["label"])] = _f["key"]
     HEADER_MAP[_norm(_f["key"])] = _f["key"]
 HEADER_MAP["file type"] = "file_type"
+for _f in FIELDS:  # headers exactly as written in the tracker / our Excel output
+    HEADER_MAP[_norm(sheet_header(_f))] = _f["key"]
 HEADER_MAP["billing window close date"] = "bwc_date"
 
 
@@ -520,8 +548,21 @@ def register_routes(app):
                     created += 1
                 else:
                     updated += 1
-                row_errors = set_fields(task, values, current_user)
+                row_errors = set_fields(task, values, current_user, stamp="updated_as_of" not in values)
                 errors += [f"Row {n}: {e}" for e in row_errors]
+                pic_name = values.get("pic", "").strip().lower()
+                if pic_name and not row_errors:  # PIC column: assign if it names a user
+                    who = next((u for u in User.query.filter_by(active=True).all()
+                                if pic_name in (u.username.lower(), u.display_name.lower(), u.display_name.split(" ")[0].lower())), None)
+                    if who and task.pic_id != who.id:
+                        task.pic_id = who.id
+                        if task.status == "Unassigned":
+                            task.status = "Open"
+                        wl = _safe_date(values.get("wl_date")) or date.today()
+                        task.data = {**(task.data or {}), "wl_date": wl.isoformat()}
+                        db.session.flush()
+                        db.session.refresh(task)
+                        recalc(task)
             if errors:
                 db.session.rollback()
                 for e in errors[:20]:
@@ -537,10 +578,14 @@ def register_routes(app):
     @login_required
     def import_template():
         lead_required()
-        buf = io.StringIO()
-        csv.writer(buf).writerow([f["label"] for f in FIELDS if not f["formula"]])
-        return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv",
-                         as_attachment=True, download_name="aws_project_import_template.csv")
+        wb = Workbook()
+        wb.active.title = "Sheet1"
+        write_tracker_sheet(wb.active, [])
+        out = io.BytesIO()
+        wb.save(out)
+        out.seek(0)
+        return send_file(out, as_attachment=True, download_name="aws_project_import_template.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     @app.route("/reports")
     @login_required
@@ -552,37 +597,21 @@ def register_routes(app):
     @app.route("/export")
     @login_required
     def export():
-        tasks = visible_tasks()
+        tasks = sorted(visible_tasks(), key=lambda t: t.id)  # oldest first, like the tracker
         if request.args.get("format") == "csv":
             buf = io.StringIO()
             w = csv.writer(buf)
-            w.writerow(["Task ID", "Status"] + [f["label"] for f in FIELDS])
+            w.writerow([sheet_header(f) for f in FIELDS] + SHEET_EXTRA)
+            dup = duplicate_flags(tasks)
             for t in tasks:
-                w.writerow([t.id, t.status] + [display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS])
+                w.writerow([display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS]
+                           + [dup[t.id], fmt_date(t.created_at)])
             return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
                              download_name=f"aws_project_{date.today():%Y%m%d}.csv")
         wb = Workbook()
         ws = wb.active
-        ws.title = "Tasks"
-        extra = ["Task ID", "Status"]
-        ws.append(extra + [GROUPS[f["group"]]["label"] for f in FIELDS])
-        ws.append(extra + [f["label"] for f in FIELDS])
-        for t in tasks:
-            ws.append([t.id, t.status] + [_cell(f, (t.data or {}).get(f["key"])) for f in FIELDS])
-        fill = PatternFill("solid", fgColor="232F3E")
-        for row in (1, 2):
-            for c in ws[row]:
-                c.font = Font(bold=True, color="FFFFFF" if row == 1 else "000000")
-                c.alignment = Alignment(wrap_text=True, vertical="center")
-                if row == 1:
-                    c.fill = fill
-        for row in ws.iter_rows(min_row=3):
-            for c in row:
-                if isinstance(c.value, (date, datetime)):
-                    c.number_format = "DD/MM/YYYY"
-        for col in ws.columns:
-            ws.column_dimensions[col[0].column_letter].width = 18
-        ws.freeze_panes = "C3"
+        ws.title = "Sheet1"
+        write_tracker_sheet(ws, tasks)
         out = io.BytesIO()
         wb.save(out)
         out.seek(0)
@@ -671,9 +700,73 @@ def _logo_url(app):
     return None
 
 
+def duplicate_flags(tasks):
+    """'Duplicate' when the STT or GBS Invoice Number is used on another task, else 'Unique'."""
+    seen = {}
+    for t in Task.query.all():
+        for k in ("stt", "gbs_invoice_number"):
+            v = str((t.data or {}).get(k) or "").strip().upper()
+            if v:
+                seen.setdefault((k, v), set()).add(t.id)
+    return {t.id: "Duplicate" if any(len(seen.get((k, str((t.data or {}).get(k) or "").strip().upper()), ())) > 1
+                                     for k in ("stt", "gbs_invoice_number") if (t.data or {}).get(k)) else "Unique"
+            for t in tasks}
+
+
+def write_tracker_sheet(ws, tasks):
+    """Write tasks in the team's tracker layout: blank row 1, coloured headers in row 2,
+    one row per task from row 3, duplicate highlighting on GBS Invoice Number and STT/HAWB."""
+    thin = Side(style="thin", color="000000")
+    box = Border(left=thin, right=thin, top=thin, bottom=thin)
+    headers = [(sheet_header(f), sheet_band(f), f) for f in FIELDS] + [(h, "extra", None) for h in SHEET_EXTRA]
+    for col, (text, band, f) in enumerate(headers, start=1):
+        fill, colour = SHEET_STYLE[band]
+        if f and f["key"] in SHEET_YELLOW:
+            colour = "FFFF00"
+        c = ws.cell(row=2, column=col, value=text)
+        c.font = Font(name="Arial", size=11, bold=True, color=colour)
+        c.fill = PatternFill("solid", fgColor=fill)
+        c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+        c.border = box
+    ws.row_dimensions[2].height = 105
+    dup = duplicate_flags(tasks)
+    for r, t in enumerate(tasks, start=3):
+        d = t.data or {}
+        values = [_cell(f, d.get(f["key"])) for f in FIELDS] + [dup[t.id], t.created_at.date() if t.created_at else None]
+        for col, v in enumerate(values, start=1):
+            c = ws.cell(row=r, column=col, value=v)
+            key = FIELDS[col - 1]["key"] if col <= len(FIELDS) else None
+            red = key == "priority" and v == "Priority Upload"
+            c.font = Font(name="Arial", size=10, color="FF0000" if red else "000000")
+            c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=(col == 1))
+            c.border = box
+            if isinstance(v, (date, datetime)):
+                c.number_format = "d-mmm" if col == len(values) else "DD/MM/YYYY"
+            elif isinstance(v, int):
+                c.number_format = "0"
+    for letter, width in SHEET_WIDTHS.items():
+        ws.column_dimensions[letter].width = width
+    for i, f in enumerate(FIELDS, start=1):  # DD/MM/YYYY needs a little more room than the sample's short dates
+        if f["type"] == "date":
+            dim = ws.column_dimensions[get_column_letter(i)]
+            dim.width = max(dim.width or 0, 10.7)
+    last = max(3, len(tasks) + 2)
+    col = {f["key"]: get_column_letter(i) for i, f in enumerate(FIELDS, start=1)}
+    red = DifferentialStyle(font=Font(color="9C0006"), fill=PatternFill(bgColor="FFC7CE"))
+    for rng in (f"{col['gbs_invoice_number']}2:{col['gbs_invoice_number']}{last}", f"{col['stt']}2:{col['hawb']}{last}"):
+        rule = Rule(type="duplicateValues", dxf=red)
+        ws.conditional_formatting.add(rng, rule)
+
+
 def _cell(field, value):
     if value in (None, ""):
         return None
+    if field["type"] == "date" and str(value).upper() in NA_VALUES:
+        return "NA"
+    if field["key"] in ("stt", "supplier_voucher", "asset_id_cnu", "aws_payment_month", "posting_month", "posting_year",
+                        "document_number", "reference_document_number") \
+            and re.fullmatch(r"[1-9]\d{0,14}", str(value)):
+        return int(value)  # numbers in the tracker; keeps long STTs from showing as 7.03E+13
     if field["type"] == "date":
         try:
             return parse_date(value)
