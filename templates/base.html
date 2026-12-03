@@ -17,18 +17,21 @@
       <span>AWS Project</span>
     </a>
     <nav class="side-nav" aria-label="Main">
-      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' or (ep == 'edit_task') }}">{{ icon('tasks') }}<span>{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</span></a>
-      {% if current_user.is_admin %}
+      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' or (ep == 'edit_task') }}">{{ icon('tasks') }}<span>{{ 'All tasks' if current_user.is_lead else 'My tasks' }}</span></a>
+      {% if current_user.is_lead %}
         <a href="{{ url_for('allocate') }}" class="{{ 'on' if ep == 'allocate' }}">{{ icon('allocate') }}<span>Allocate</span></a>
         <a href="{{ url_for('new_task') }}" class="{{ 'on' if ep == 'new_task' }}">{{ icon('new') }}<span>New task</span></a>
         <a href="{{ url_for('import_tasks') }}" class="{{ 'on' if ep == 'import_tasks' }}">{{ icon('import') }}<span>Import</span></a>
+      {% endif %}
+      <a href="{{ url_for('reports') }}" class="{{ 'on' if ep == 'reports' }}">{{ icon('report') }}<span>Reports</span></a>
+      {% if current_user.is_admin %}
         <a href="{{ url_for('lookups') }}" class="{{ 'on' if ep == 'lookups' }}">{{ icon('globe') }}<span>Destination lookup</span></a>
         <a href="{{ url_for('users') }}" class="{{ 'on' if ep == 'users' }}">{{ icon('users') }}<span>Users</span></a>
       {% endif %}
     </nav>
     <div class="side-user">
       <div class="avatar" aria-hidden="true">{{ current_user.display_name[:1]|upper }}</div>
-      <div class="who"><b>{{ current_user.display_name }}</b><small>{{ 'Admin' if current_user.is_admin else 'PIC' }}</small></div>
+      <div class="who"><b>{{ current_user.display_name }}</b><small>{{ current_user.role_label }}</small></div>
       <a href="{{ url_for('change_password') }}" title="Change password" aria-label="Change password">{{ icon('key') }}</a>
       <a href="{{ url_for('logout') }}" title="Log out" aria-label="Log out">{{ icon('logout') }}</a>
     </div>

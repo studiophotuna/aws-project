@@ -2,7 +2,7 @@
   /* Minimal palette: greys + one blue + navy ink. Red is used only for warnings/errors. */
   --ink: #1d2433; --muted: #6b7480; --line: #e2e5ea; --bg: #f7f7f8; --card: #fff;
   --navy: #0b2a63; --primary: #1f74bb; --primary-dark: #175d97; --tint: #edf4fb;
-  --blue: #1f74bb; --wl-open: #b9d6f0; --wl-prog: #1f74bb; --wl-done: #0b2a63; --red: #c62828; --yellow: #f5e02a;
+  --blue: #1f74bb; --wl-open: #b9d6f0; --wl-prog: #1f74bb; --wl-done: #0b2a63; --red: #c62828; --orange: #d9730d; --yellow: #f5e02a;
   --blob: #dff0fc; --sky: #a9e3ef; --sky2: #8ac4ee; --blue2: #3f9be0;
   --radius: 10px; --shadow: 0 1px 2px rgba(16, 33, 66, .05), 0 2px 10px rgba(16, 33, 66, .05);
 }
@@ -110,7 +110,7 @@ td a { font-weight: 600; text-decoration: none; }
 .s-in-progress { background: var(--primary); border-color: var(--primary); color: #fff; }
 .s-completed { background: #eef0f3; border-color: #eef0f3; color: var(--ink); }
 .bwc { font-weight: 700; }
-.bwc.closed { color: var(--red); } .bwc.soon { color: var(--primary); } .bwc.open { color: var(--ink); font-weight: 400; }
+.bwc.closed { color: var(--red); } .bwc.soon { color: var(--orange); } .bwc.open { color: var(--ink); font-weight: 400; }
 
 /* ---------- Task page: stepper + form + history panel ---------- */
 .task-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -220,3 +220,12 @@ body.auth .flash { max-width: 420px; margin: 16px auto 0; }
   .step-actions { margin: 18px -16px 0; padding: 12px 16px; }
   .wlr { grid-template-columns: 90px minmax(0, 1fr) 28px; }
 }
+
+/* Reports */
+.report-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 18px; align-items: end; }
+.report-form label { display: flex; flex-direction: column; gap: 5px; position: relative; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+.report-result { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.report-result b { font-size: 18px; }
+.roles-table { width: 100%; }
+.roles-table td:not(:first-child), .roles-table th:not(:first-child) { text-align: center; }

@@ -6,12 +6,23 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
 
+# Roles and what each may do. Change permissions here only.
+#   manage: users, destination lookup, delete tasks
+#   lead:   sees every task, allocates, creates/imports tasks, edits Tango columns
+ROLES = {
+    "admin":      {"label": "Admin",      "manage": True,  "lead": True},
+    "team_lead":  {"label": "Team Lead",  "manage": False, "lead": True},
+    "specialist": {"label": "Specialist", "manage": False, "lead": False},
+    "associate":  {"label": "Associate",  "manage": False, "lead": False},
+}
+LEAD_ROLES = {k for k, v in ROLES.items() if v["lead"]}
+
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     full_name = db.Column(db.String(120), nullable=False, default="")
-    role = db.Column(db.String(20), nullable=False, default="pic")  # "admin" or "pic"
+    role = db.Column(db.String(20), nullable=False, default="associate")  # key of ROLES
     active = db.Column(db.Boolean, nullable=False, default=True)
     password_hash = db.Column(db.String(255), nullable=False)
 
@@ -23,7 +34,17 @@ class User(UserMixin, db.Model):
 
     @property
     def is_admin(self):
-        return self.role == "admin"
+        """Full admin: users, lookups, deleting tasks."""
+        return ROLES.get(self.role, {}).get("manage", False)
+
+    @property
+    def is_lead(self):
+        """Admin or Team Lead: all tasks, allocation, import."""
+        return self.role in LEAD_ROLES
+
+    @property
+    def role_label(self):
+        return ROLES.get(self.role, {}).get("label", self.role)
 
     @property
     def display_name(self):

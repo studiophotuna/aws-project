@@ -7,7 +7,7 @@
   <div class="task-main">
     <div class="page-head">
       <div>
-        <a class="crumb" href="{{ url_for('dashboard') }}">← {{ 'All tasks' if current_user.is_admin else 'My tasks' }}</a>
+        <a class="crumb" href="{{ url_for('dashboard') }}">← {{ 'All tasks' if current_user.is_lead else 'My tasks' }}</a>
         <h1>{% if task %}{{ d.get('stt') or 'Task #' ~ task.id }}{% else %}New task{% endif %}</h1>
         {% if task %}
         <div class="meta">

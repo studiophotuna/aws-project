@@ -129,7 +129,7 @@ def editable_by(field, role):
     if field["formula"]:
         return False
     source = GROUPS[field["group"]]["source"]
-    if role == "admin":
+    if role in ("admin", "team_lead"):
         return True
     return source == "pic"
 

@@ -3,13 +3,20 @@
 A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing the tracker fields for each task.
 
 ## Features
-- **Login** with two roles: **Admin** (allocator) and **PIC**. Passwords are hashed; users can change their own password.
+- **Login** with four roles (permissions live in `ROLES` in `models.py`). Passwords are hashed; users can change their own password.
+
+| | Admin | Team Lead | Specialist | Associate |
+|---|---|---|---|---|
+| Work on own tasks, download own reports | ✓ | ✓ | ✓ | ✓ |
+| See all tasks, allocate, create/import tasks, edit Tango columns | ✓ | ✓ | | |
+| Manage users and destination lookup, delete tasks | ✓ | | | |
+
 - **Task allocation**: admin ticks tasks, picks a PIC and WL Date, and allocates in bulk. Workload summary per PIC on the dashboard.
 - **Task data entry**: every tracker column, grouped exactly like the spreadsheet header:
 
 | Group | Filled by |
 |---|---|
-| Formulated (BWC, Country Code) | calculated — BWC = Open / Closing soon (≤7 days) / Closed from the Billing Window Close Date; Country Code from the destination lookup |
+| Formulated (BWC, Country Code) | calculated — BWC = the Billing Window Close Date (red when closed, orange when closing within 7 days); Country Code from the destination lookup |
 | Manual update PIC | PIC |
 | Workload allocation (PIC, Week, WL Date) | admin (Week calculated) |
 | Manual updated PIC handling per task | PIC (*Updated as of* stamped automatically on save) |
@@ -21,7 +28,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 
 - Dates are entered and shown as **DD/MM/YYYY**.
 - **Import** Tango downloads (CSV or .xlsx); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
-- **Export** the filtered list to Excel with the same two-row header layout.
+- **Reports** page (sidebar): pick PIC, status, BWC state and WL Date range, preview, then **Download Excel** (same two-row header layout) or **Download CSV**. Every task list also has **Export shown to Excel** for exactly the rows on screen.
+- BWC dates are highlighted red when closed and orange when closing within 7 days.
 - Change history per task (who changed what, when).
 
 ## Run locally

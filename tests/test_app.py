@@ -78,3 +78,32 @@ def test_full_flow(client):
     assert client.get("/allocate").status_code == 403
     x = client.get("/export")
     assert x.status_code == 200 and x.data[:2] == b"PK"
+
+
+def test_reports_and_roles(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_PROJECT_NO_AUTOAPP", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path/'r.db'}")
+    from app import create_app
+    from models import User, db
+    app = create_app()
+    app.config.update(TESTING=True)
+    with app.app_context():
+        for name, role in (("tl", "team_lead"), ("sp", "specialist")):
+            u = User(username=name, full_name=name.upper(), role=role); u.set_password("password1"); db.session.add(u)
+        db.session.commit()
+
+    def login(name):
+        c = app.test_client()
+        c.post("/login", data={"username": name, "password": "password1"})
+        return c
+
+    tl, sp = login("tl"), login("sp")
+    assert tl.get("/allocate").status_code == 200
+    assert tl.get("/users").status_code == 403
+    assert sp.get("/allocate").status_code == 403
+    for c in (tl, sp):
+        r = c.get("/reports?run=1&bwc=Open&wl_from=01/01/2020")
+        assert r.status_code == 200 and b"Download CSV" in r.data
+    r = sp.get("/export?format=csv")
+    assert r.status_code == 200 and r.mimetype == "text/csv"
+    assert tl.get("/export").mimetype.endswith("spreadsheetml.sheet")

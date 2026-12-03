@@ -10,20 +10,34 @@
     <label>Username <input name="username" required></label>
     <label>Full name <input name="full_name"></label>
     <label>Temporary password <input name="password" type="password" minlength="8" required></label>
-    <label>Role <select name="role"><option value="pic">PIC</option><option value="admin">Admin</option></select></label>
+    <label>Role <select name="role">{% for k, r in ROLES.items() %}<option value="{{ k }}" {% if k == "associate" %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select></label>
     <button class="primary">Add</button>
   </form>
+</section>
+<section class="card">
+  <h2>Who can do what</h2>
+  <div class="table-wrap"><table class="compact roles-table">
+    <thead><tr><th></th>{% for k, r in ROLES.items() %}<th>{{ r.label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for label, need in [('Work on own tasks, download own reports', 'any'), ('See all tasks, allocate, create and import tasks, edit Tango columns', 'lead'), ('Manage users and destination lookup, delete tasks', 'manage')] %}
+      <tr><td>{{ label }}</td>{% for k, r in ROLES.items() %}<td>{{ '✓' if need == 'any' or r[need] else '—' }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
 </section>
 <table>
   <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
   <tbody>{% for u in users %}
     <tr>
-      <td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ 'Admin' if u.is_admin else 'PIC' }}</td><td>{{ 'Yes' if u.active else 'No' }}</td>
+      <td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ u.role_label }}</td><td>{{ 'Yes' if u.active else 'No' }}</td>
       <td class="row-actions">
         {% if u.id != current_user.id %}
         <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="user_id" value="{{ u.id }}">
           <button name="action" value="toggle">{{ 'Deactivate' if u.active else 'Activate' }}</button>
-          <button name="action" value="role">Make {{ 'PIC' if u.is_admin else 'Admin' }}</button></form>
+          </form>
+        <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="user_id" value="{{ u.id }}"><input type="hidden" name="action" value="role">
+          <select name="role" aria-label="Role for {{ u.username }}">{% for k, r in ROLES.items() %}<option value="{{ k }}" {% if k == u.role %}selected{% endif %}>{{ r.label }}</option>{% endfor %}</select>
+          <button>Change role</button></form>
         {% endif %}
         <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="user_id" value="{{ u.id }}">
           <input name="password" type="password" minlength="8" placeholder="New password" required>

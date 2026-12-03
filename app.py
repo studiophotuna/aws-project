@@ -15,7 +15,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from fields import (DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
-from models import AuditLog, DestinationLookup, Task, User, db
+from models import ROLES, AuditLog, DestinationLookup, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
 
@@ -47,6 +47,8 @@ def create_app(test_config=None):
             admin.set_password(os.environ.get("ADMIN_PASSWORD", "ChangeMe123!"))
             db.session.add(admin)
             db.session.commit()
+        # The old single "pic" role becomes Associate.
+        User.query.filter_by(role="pic").update({"role": "associate"})
         # BWC used to hold a status word; it now mirrors the Billing Window Close Date.
         for t in Task.query.all():
             d = t.data or {}
@@ -62,6 +64,11 @@ def create_app(test_config=None):
 
 def admin_required():
     if not current_user.is_admin:
+        abort(403)
+
+
+def lead_required():
+    if not current_user.is_lead:
         abort(403)
 
 
@@ -139,22 +146,40 @@ def requested_step():
 
 def visible_tasks():
     q = Task.query
-    if not current_user.is_admin:
+    if not current_user.is_lead:
         q = q.filter(Task.pic_id == current_user.id)
     pic = request.args.get("pic", "")
     status = request.args.get("status", "")
     search = request.args.get("q", "").strip().lower()
-    if current_user.is_admin and pic:
+    if current_user.is_lead and pic:
         q = q.filter(Task.pic_id == (None if pic == "none" else int(pic)))
     if status:
         q = q.filter(Task.status == status)
+    bwc = request.args.get("bwc", "")
+    wl_from, wl_to = request.args.get("wl_from", "").strip(), request.args.get("wl_to", "").strip()
     ids = request.args.get("ids", "").strip()
     if ids:  # rows currently shown by the on-screen column filters
         q = q.filter(Task.id.in_([int(i) for i in ids.split(",") if i.isdigit()]))
     tasks = q.order_by(Task.id.desc()).all()
     if search:
         tasks = [t for t in tasks if any(search in str(v).lower() for v in (t.data or {}).values())]
+    if bwc:
+        tasks = [t for t in tasks if bwc_status((t.data or {}).get("bwc")) == bwc]
+    for bound, keep in ((wl_from, lambda d, b: d >= b), (wl_to, lambda d, b: d <= b)):
+        if bound:
+            try:
+                b = parse_date(bound)
+            except ValueError:
+                continue
+            tasks = [t for t in tasks if (d := _safe_date((t.data or {}).get("wl_date"))) and keep(d, b)]
     return tasks
+
+
+def _safe_date(value):
+    try:
+        return parse_date(value)
+    except ValueError:
+        return None
 
 
 def read_upload(file_storage):
@@ -202,7 +227,7 @@ def register_routes(app):
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
                 "editable_by": editable_by, "bwc_status": bwc_status,
-                "STEPS": STEPS, "readonly_note": readonly_note, "year": date.today().year, "today_str": fmt_date(date.today()),
+                "STEPS": STEPS, "readonly_note": readonly_note, "ROLES": ROLES, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
     @app.before_request
@@ -258,12 +283,12 @@ def register_routes(app):
         tasks = visible_tasks()
         pics = User.query.filter_by(active=True).order_by(User.full_name).all()
         summary = []
-        if current_user.is_admin:
+        if current_user.is_lead:
             for u in pics:
                 mine = Task.query.filter_by(pic_id=u.id)
                 summary.append({"user": u, **{s: mine.filter_by(status=s).count() for s in STATUSES[1:]}})
         unassigned = Task.query.filter_by(pic_id=None).count()
-        scope = Task.query.all() if current_user.is_admin else Task.query.filter_by(pic_id=current_user.id).all()
+        scope = Task.query.all() if current_user.is_lead else Task.query.filter_by(pic_id=current_user.id).all()
         counts = {st: sum(1 for t in scope if t.status == st) for st in STATUSES}
         counts["urgent"] = sum(1 for t in scope if bwc_status((t.data or {}).get("bwc")) in ("Closed", "Closing within 7 days"))
         max_load = max([sum(r[s] for s in STATUSES[1:]) for r in summary] + [1])
@@ -273,7 +298,7 @@ def register_routes(app):
     @app.route("/tasks/new", methods=["GET", "POST"])
     @login_required
     def new_task():
-        admin_required()
+        lead_required()
         task = Task(data={}, status="Unassigned")
         if request.method == "POST":
             db.session.add(task)
@@ -294,7 +319,7 @@ def register_routes(app):
     @login_required
     def edit_task(task_id):
         task = db.get_or_404(Task, task_id)
-        if not current_user.is_admin and task.pic_id != current_user.id:
+        if not current_user.is_lead and task.pic_id != current_user.id:
             abort(403)
         if request.method == "POST":
             errors = set_fields(task, request.form, current_user)
@@ -332,7 +357,7 @@ def register_routes(app):
     @app.route("/allocate", methods=["GET", "POST"])
     @login_required
     def allocate():
-        admin_required()
+        lead_required()
         pics = User.query.filter_by(active=True).order_by(User.full_name).all()
         if request.method == "POST":
             ids = [int(i) for i in request.form.getlist("task_ids")]
@@ -369,7 +394,7 @@ def register_routes(app):
     @app.route("/import", methods=["GET", "POST"])
     @login_required
     def import_tasks():
-        admin_required()
+        lead_required()
         if request.method == "POST":
             f = request.files.get("file")
             if not f or not f.filename:
@@ -417,16 +442,31 @@ def register_routes(app):
     @app.route("/import/template")
     @login_required
     def import_template():
-        admin_required()
+        lead_required()
         buf = io.StringIO()
         csv.writer(buf).writerow([f["label"] for f in FIELDS if not f["formula"]])
         return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv",
                          as_attachment=True, download_name="aws_project_import_template.csv")
 
+    @app.route("/reports")
+    @login_required
+    def reports():
+        pics = User.query.filter_by(active=True).order_by(User.full_name).all()
+        tasks = visible_tasks() if request.args.get("run") else None
+        return render_template("reports.html", pics=pics, tasks=tasks)
+
     @app.route("/export")
     @login_required
     def export():
         tasks = visible_tasks()
+        if request.args.get("format") == "csv":
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["Task ID", "Status"] + [f["label"] for f in FIELDS])
+            for t in tasks:
+                w.writerow([t.id, t.status] + [display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS])
+            return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
+                             download_name=f"aws_project_{date.today():%Y%m%d}.csv")
         wb = Workbook()
         ws = wb.active
         ws.title = "Tasks"
@@ -471,8 +511,9 @@ def register_routes(app):
                 elif User.query.filter_by(username=username).first():
                     flash("That username already exists.", "error")
                 else:
+                    role = request.form.get("role")
                     u = User(username=username, full_name=request.form.get("full_name", "").strip(),
-                             role="admin" if request.form.get("role") == "admin" else "pic")
+                             role=role if role in ROLES else "associate")
                     u.set_password(pw)
                     db.session.add(u)
                     db.session.commit()
@@ -481,8 +522,9 @@ def register_routes(app):
                 u = db.get_or_404(User, int(request.form.get("user_id", 0)))
                 if action == "toggle" and u.id != current_user.id:
                     u.active = not u.active
-                elif action == "role" and u.id != current_user.id:
-                    u.role = "pic" if u.is_admin else "admin"
+                elif action == "role" and u.id != current_user.id and request.form.get("role") in ROLES:
+                    u.role = request.form["role"]
+                    flash(f"{u.display_name} is now {u.role_label}.", "success")
                 elif action == "reset":
                     pw = request.form.get("password", "")
                     if len(pw) < 8:
