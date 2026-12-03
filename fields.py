@@ -132,3 +132,30 @@ def editable_by(field, role):
     if role == "admin":
         return True
     return source == "pic"
+
+
+# The task page is a step-by-step flow. Steps follow the tracker's column order:
+# step 1 is the first block of columns (BWC .. WL Date), then the PIC clicks Next.
+_STEP_DEFS = [
+    ("Task details", "Priority and Coupa submission. BWC, PIC and week are filled in automatically.",
+     ["formulated", "manual_pic", "workload"]),
+    ("GBS billing", "Invoice and billing status handled by the PIC.", ["pic_task"]),
+    ("Coupa & payment", "Coupa status and AWS payment month.", ["external_lookup"]),
+    ("Shipment (Tango)", "Shipment data loaded from Tango, for reference.",
+     ["tango_source", "tango_retrieval", "destination"]),
+    ("Country invoicing", "Details that cannot be downloaded from Tango.", ["manual_only"]),
+]
+STEPS = [{"title": t, "hint": h,
+          "fields": [f for f in FIELDS if f["group"] in groups]} for t, h, groups in _STEP_DEFS]
+STEP_OF = {f["key"]: i for i, s in enumerate(STEPS) for f in s["fields"]}
+
+
+def readonly_note(field):
+    """Short hover note explaining why a field is locked."""
+    if field["key"] in ("pic", "wl_date"):
+        return "Set on the Allocate page"
+    if field["formula"]:
+        return "Calculated automatically"
+    if GROUPS[field["group"]]["source"] == "import":
+        return "Imported from Tango (admin can edit)"
+    return "Read only"

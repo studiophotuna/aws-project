@@ -12,7 +12,8 @@ from flask_login import (LoginManager, current_user, login_required,
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from fields import DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, editable_by
+from fields import (DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
+                    editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from models import AuditLog, DestinationLookup, Task, User, db
 
@@ -120,6 +121,22 @@ def set_fields(task, values, user):
     return []
 
 
+def step_for_errors(errors):
+    """Step holding the first field that failed validation."""
+    for e in errors:
+        for f in FIELDS:
+            if e.startswith(f["label"] + ":"):
+                return STEP_OF.get(f["key"], 0)
+    return 0
+
+
+def requested_step():
+    try:
+        return max(0, min(len(STEPS), int(request.values.get("step", 0))))
+    except ValueError:
+        return 0
+
+
 def visible_tasks():
     q = Task.query
     if not current_user.is_admin:
@@ -184,7 +201,8 @@ def register_routes(app):
         return {"csrf_token": session["csrf"], "GROUPS": GROUPS, "FIELDS": FIELDS,
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
-                "editable_by": editable_by, "bwc_status": bwc_status, "year": date.today().year, "today_str": fmt_date(date.today()),
+                "editable_by": editable_by, "bwc_status": bwc_status,
+                "STEPS": STEPS, "readonly_note": readonly_note, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
     @app.before_request
@@ -245,8 +263,12 @@ def register_routes(app):
                 mine = Task.query.filter_by(pic_id=u.id)
                 summary.append({"user": u, **{s: mine.filter_by(status=s).count() for s in STATUSES[1:]}})
         unassigned = Task.query.filter_by(pic_id=None).count()
+        scope = Task.query.all() if current_user.is_admin else Task.query.filter_by(pic_id=current_user.id).all()
+        counts = {st: sum(1 for t in scope if t.status == st) for st in STATUSES}
+        counts["urgent"] = sum(1 for t in scope if bwc_status((t.data or {}).get("bwc")) in ("Closed", "Closing within 7 days"))
+        max_load = max([sum(r[s] for s in STATUSES[1:]) for r in summary] + [1])
         return render_template("dashboard.html", tasks=tasks, pics=pics, summary=summary,
-                               unassigned=unassigned)
+                               unassigned=unassigned, counts=counts, max_load=max_load)
 
     @app.route("/tasks/new", methods=["GET", "POST"])
     @login_required
@@ -261,11 +283,12 @@ def register_routes(app):
                 db.session.rollback()
                 for e in errors:
                     flash(e, "error")
-                return render_template("task.html", task=None, form=request.form)
+                return render_template("task.html", task=None, form=request.form,
+                                       cur_step=step_for_errors(errors))
             db.session.commit()
             flash(f"Task #{task.id} created.", "success")
-            return redirect(url_for("edit_task", task_id=task.id))
-        return render_template("task.html", task=None, form={})
+            return redirect(url_for("edit_task", task_id=task.id, step=requested_step()))
+        return render_template("task.html", task=None, form={}, cur_step=0)
 
     @app.route("/tasks/<int:task_id>", methods=["GET", "POST"])
     @login_required
@@ -284,12 +307,15 @@ def register_routes(app):
                 db.session.rollback()
                 for e in errors:
                     flash(e, "error")
-                return render_template("task.html", task=task, form=request.form)
+                history = AuditLog.query.filter_by(task_id=task.id).order_by(AuditLog.at.desc()).limit(50).all()
+                return render_template("task.html", task=task, form=request.form, history=history,
+                                       cur_step=step_for_errors(errors))
             db.session.commit()
             flash("Saved.", "success")
-            return redirect(url_for("edit_task", task_id=task.id))
+            return redirect(url_for("edit_task", task_id=task.id, step=requested_step()))
         history = AuditLog.query.filter_by(task_id=task.id).order_by(AuditLog.at.desc()).limit(50).all()
-        return render_template("task.html", task=task, form=None, history=history)
+        return render_template("task.html", task=task, form=None, history=history,
+                               cur_step=requested_step())
 
     @app.route("/tasks/<int:task_id>/delete", methods=["POST"])
     @login_required

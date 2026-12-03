@@ -1,24 +1,45 @@
 {% extends "base.html" %}
 {% block title %}Tasks{% endblock %}
 {% block content %}
-<h1>{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</h1>
+<div class="page-head">
+  <div>
+    <h1>{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</h1>
+    <p class="hint">{{ 'Allocate work, follow progress and catch billing windows before they close.' if current_user.is_admin else 'Open a task to work through it step by step.' }}</p>
+  </div>
+  {% if current_user.is_admin and unassigned %}<a class="button primary" href="{{ url_for('allocate', pic='none') }}">Allocate {{ unassigned }} task{{ 's' if unassigned != 1 }}</a>{% endif %}
+</div>
 
-{% if current_user.is_admin %}
+<div class="stats">
+  {% if current_user.is_admin %}<div class="stat"><span>Unassigned</span><b>{{ counts['Unassigned'] }}</b></div>{% endif %}
+  <div class="stat s-blue"><span>Open</span><b>{{ counts['Open'] }}</b></div>
+  <div class="stat s-amber"><span>In progress</span><b>{{ counts['In Progress'] }}</b></div>
+  <div class="stat s-green"><span>Completed</span><b>{{ counts['Completed'] }}</b></div>
+  <div class="stat s-red"><span>BWC closed or within 7 days</span><b>{{ counts['urgent'] }}</b></div>
+</div>
+
+{% if current_user.is_admin and summary %}
 <section class="card">
-  <h2>Workload</h2>
-  <p class="muted">{{ unassigned }} task(s) waiting for allocation. <a href="{{ url_for('allocate', pic='none') }}">Allocate now</a></p>
-  <table class="compact">
-    <thead><tr><th>PIC</th>{% for s in STATUSES[1:] %}<th>{{ s }}</th>{% endfor %}</tr></thead>
-    <tbody>
-    {% for row in summary %}
-      <tr><td><a href="{{ url_for('dashboard', pic=row.user.id) }}">{{ row.user.display_name }}</a></td>
-        {% for s in STATUSES[1:] %}<td>{{ row[s] }}</td>{% endfor %}</tr>
-    {% endfor %}
-    </tbody>
-  </table>
+  <h2>Workload per PIC</h2>
+  <div class="wl">
+  {% for row in summary %}
+    {% set total = row['Open'] + row['In Progress'] + row['Completed'] %}
+    <div class="wlr">
+      <a href="{{ url_for('dashboard', pic=row.user.id) }}">{{ row.user.display_name }}</a>
+      <div class="bar" style="width: {{ (total / max_load * 100)|round(1) }}%">
+        {% for s, c in [('Open', 'var(--blue)'), ('In Progress', 'var(--amber)'), ('Completed', 'var(--green)')] %}
+          {% if total %}<i style="width: {{ (row[s] / total * 100)|round(1) }}%; background: {{ c }}" title="{{ s }}: {{ row[s] }}"></i>{% endif %}
+        {% endfor %}
+      </div>
+      <b>{{ total }}</b>
+    </div>
+  {% endfor %}
+  </div>
+  <div class="key"><span><i style="background: var(--blue)"></i>Open</span><span><i style="background: var(--amber)"></i>In progress</span><span><i style="background: var(--green)"></i>Completed</span></div>
 </section>
 {% endif %}
 
-{% include "_filters.html" %}
-{% with selectable=false %}{% include "_task_table.html" %}{% endwith %}
+<section class="card flush">
+  {% include "_filters.html" %}
+  {% with selectable=false %}{% include "_task_table.html" %}{% endwith %}
+</section>
 {% endblock %}

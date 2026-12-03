@@ -1,81 +1,113 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Task #' ~ task.id if task else 'New task' }}{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ (task.data or {}).get('stt') or ('Task #' ~ task.id) if task else 'New task' }}{% endblock %}
 {% block content %}
-<div class="title-row">
-  <h1>{{ 'Task #' ~ task.id if task else 'New task' }}</h1>
+{% set d = (task.data or {}) if task else {} %}
+<div class="task-layout {{ 'with-history' if task }}">
+  <div class="task-main">
+    <div class="page-head">
+      <div>
+        <a class="crumb" href="{{ url_for('dashboard') }}">← {{ 'All tasks' if current_user.is_admin else 'My tasks' }}</a>
+        <h1>{% if task %}{{ d.get('stt') or 'Task #' ~ task.id }}{% else %}New task{% endif %}</h1>
+        {% if task %}
+        <div class="meta">
+          <span class="status s-{{ task.status|lower|replace(' ', '-') }}">{{ task.status }}</span>
+          <span>PIC <b>{{ task.pic.display_name if task.pic else 'Unassigned' }}</b></span>
+          {% if d.get('hawb') %}<span>HAWB <b>{{ d.get('hawb') }}</b></span>{% endif %}
+          {% if d.get('bwc') %}{% set st = bwc_status(d.get('bwc')) %}<span>BWC <b class="bwc {{ {'Closed': 'closed', 'Open': 'open'}.get(st, 'soon') }}">{{ display_value('bwc', d.get('bwc')) }}</b></span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% if task and current_user.is_admin %}
+      <form method="post" action="{{ url_for('delete_task', task_id=task.id) }}" class="del-form">
+        <input type="hidden" name="csrf" value="{{ csrf_token }}">
+        <button class="link-danger" type="button" data-confirm>Delete task</button>
+      </form>
+      {% endif %}
+    </div>
+
+    <ol class="stepper" aria-label="Steps">
+      {% for s in STEPS %}
+        <li><button type="button" data-goto="{{ loop.index0 }}"><span class="num">{{ loop.index }}</span><span class="lbl">{{ s.title }}<small class="cnt"></small></span></button></li>
+      {% endfor %}
+      <li><button type="button" data-goto="{{ STEPS|length }}"><span class="num">✓</span><span class="lbl">Review &amp; save<small></small></span></button></li>
+    </ol>
+
+    <form method="post" id="taskform" class="card step-card" data-step="{{ cur_step }}" novalidate>
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="step" value="{{ cur_step }}">
+      {% for s in STEPS %}
+      <section class="step" {% if loop.index0 != cur_step %}hidden{% endif %}>
+        <h2>{{ s.title }}</h2>
+        <p class="hint">{{ s.hint }}</p>
+        <div class="grid">
+        {% for f in s.fields %}
+          {% set stored = d.get(f.key) %}
+          {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
+          <label class="{{ 'wide' if f.type == 'textarea' }}" data-label="{{ f.label }}"><span class="lab">{{ f.label }}</span>
+            {% if not editable_by(f, current_user.role) %}
+              <input value="{{ value }}" readonly class="ro" title="{{ readonly_note(f) }}">
+            {% elif f.type == 'select' %}
+              <select name="{{ f.key }}"><option value=""></option>
+                {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+              </select>
+            {% elif f.type == 'textarea' %}
+              <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>
+            {% elif f.type == 'date' %}
+              <input name="{{ f.key }}" class="date" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[\/,.\-]\d{1,2}[\/,.\-]\d{4}" autocomplete="off">
+              <span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}</span>
+            {% elif f.type == 'number' %}
+              <input name="{{ f.key }}" value="{{ value }}" inputmode="decimal" pattern="-?[\d,]*\.?\d*">
+            {% else %}
+              <input name="{{ f.key }}" value="{{ value }}">
+            {% endif %}
+          </label>
+        {% endfor %}
+        </div>
+      </section>
+      {% endfor %}
+
+      <section class="step" data-review {% if cur_step != STEPS|length %}hidden{% endif %}>
+        <h2>Review &amp; save</h2>
+        <p class="hint">Check the details below, then save. Empty fields are shown as "—".</p>
+        {% if task and task.pic_id %}
+        <label class="status-pick"><span class="lab">Task status</span>
+          <select name="status">{% for s in STATUSES[1:] %}<option {% if task.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+        </label>
+        {% endif %}
+        <div id="review" class="review"></div>
+      </section>
+
+      <div class="step-actions">
+        <button type="button" class="ghost" data-prev>Back</button>
+        <span class="step-count"></span>
+        <span class="spacer"></span>
+        <button type="submit" class="ghost" data-save>Save progress</button>
+        <button type="button" class="primary" data-next>Next</button>
+        <button type="submit" class="primary" data-finish>Save</button>
+      </div>
+    </form>
+  </div>
+
   {% if task %}
-    <span class="status s-{{ task.status|lower|replace(' ', '-') }}">{{ task.status }}</span>
-    <span class="muted">PIC: {{ task.pic.display_name if task.pic else 'Unassigned' }}
-      {% if task.updated_by %} · last saved by {{ task.updated_by.display_name }} {{ task.updated_at.strftime('%d/%m/%Y %H:%M') }} UTC{% endif %}</span>
+  <aside class="history">
+    <h2>{{ icon('history') }} Change history</h2>
+    {% if history %}
+    <ol class="timeline">
+      {% for h in history %}
+      <li>
+        <div class="tl-head"><b>{{ h.user.display_name if h.user else 'System' }}</b><time>{{ h.at.strftime('%d/%m/%Y %H:%M') }}</time></div>
+        <div class="tl-field">{{ FIELD_BY_KEY[h.field].label if h.field in FIELD_BY_KEY else (h.field|capitalize) }}</div>
+        <div class="tl-change"><span class="old">{{ display_value(h.field, h.old_value) or '—' }}</span> → <span class="new">{{ display_value(h.field, h.new_value) or '—' }}</span></div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="muted">No changes yet.</p>
+    {% endif %}
+    <p class="muted small">Times are in UTC.</p>
+  </aside>
   {% endif %}
 </div>
-
-<form method="post" class="task-form">
-  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-  {% if task and task.pic_id %}
-  <div class="filters">
-    <label>Task status
-      <select name="status">{% for s in STATUSES[1:] %}<option {% if task.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
-    </label>
-  </div>
-  {% endif %}
-
-  {% for gkey, g in GROUPS.items() %}
-    {% set gfields = FIELDS|selectattr('group', 'equalto', gkey)|list %}
-    {% if gfields %}
-    <fieldset class="group src-{{ g.source }}">
-      <legend>{{ g.label }}
-        <small>{% if g.source == 'formula' %}calculated{% elif g.source == 'import' %}from Tango (admin){% elif g.source == 'admin' %}set by allocator{% else %}filled by PIC{% endif %}</small>
-      </legend>
-      <div class="grid">
-      {% for f in gfields %}
-        {% set stored = (task.data or {}).get(f.key) if task else '' %}
-        {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
-        {% set can_edit = editable_by(f, current_user.role) %}
-        <label class="{{ 'wide' if f.type == 'textarea' }}">{{ f.label }}
-          {% if not can_edit %}
-            <input value="{{ value }}" readonly class="ro">
-          {% elif f.type == 'select' %}
-            <select name="{{ f.key }}"><option value=""></option>
-              {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
-            </select>
-          {% elif f.type == 'textarea' %}
-            <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>
-          {% elif f.type == 'date' %}
-            <input name="{{ f.key }}" class="date" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[/,.\-]\d{1,2}[/,.\-]\d{4}" autocomplete="off">
-            <span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}</span>
-          {% elif f.type == 'number' %}
-            <input name="{{ f.key }}" value="{{ value }}" inputmode="decimal">
-          {% else %}
-            <input name="{{ f.key }}" value="{{ value }}">
-          {% endif %}
-        </label>
-      {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
-  {% endfor %}
-  <div class="actions"><button class="primary">Save</button> <a href="{{ url_for('dashboard') }}">Back</a></div>
-</form>
-
-{% if task and current_user.is_admin %}
-<form method="post" action="{{ url_for('delete_task', task_id=task.id) }}" onsubmit="return confirm('Delete task #{{ task.id }}?')">
-  <input type="hidden" name="csrf" value="{{ csrf_token }}">
-  <button class="danger">Delete task</button>
-</form>
-{% endif %}
-
-{% if history %}
-<section class="card">
-  <h2>Change history</h2>
-  <table class="compact">
-    <thead><tr><th>When (UTC)</th><th>Who</th><th>Field</th><th>From</th><th>To</th></tr></thead>
-    <tbody>{% for h in history %}
-      <tr><td>{{ h.at.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ h.user.display_name if h.user else '' }}</td>
-        <td>{{ FIELD_BY_KEY[h.field].label if h.field in FIELD_BY_KEY else h.field }}</td>
-        <td>{{ display_value(h.field, h.old_value) }}</td><td>{{ display_value(h.field, h.new_value) }}</td></tr>
-    {% endfor %}</tbody>
-  </table>
-</section>
-{% endif %}
+<script src="{{ url_for('static', filename='stepper.js') }}"></script>
 {% endblock %}

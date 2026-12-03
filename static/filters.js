@@ -83,6 +83,10 @@
     if (e.target.matches("[data-cf]")) { state.cols[e.target.dataset.cf] = e.target.value; apply(); }
     else if (e.target.id === "tq") { state.q = e.target.value; apply(); }
   });
+  // Enter in a filter box must not submit the surrounding form (e.g. Allocate).
+  document.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target.matches("#tq, [data-cf]")) e.preventDefault();
+  });
   document.addEventListener("change", e => {
     if (e.target.matches("select[data-cf]")) { state.cols[e.target.dataset.cf] = e.target.value; apply(); }
   });
