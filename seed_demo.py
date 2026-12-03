@@ -113,7 +113,7 @@ def build(reset=False):
                 "coupa_status": cs,
                 "aws_payment_month": f"{(gbs_date or today).year}{(gbs_date or today).month:02d}" if cs == "Billed - Approved" else "",
                 "fup": hawb,
-                "stt": str(70297011540000 + rnd.randint(1000, 9999)) if origin == "SG" else str(3690016360000 + rnd.randint(1000, 9999)),
+                "stt": str((70297011540000 if origin == "SG" else 3690016360000) + 1000 + i * 37),  # unique: STT is the identifier
                 "hawb": hawb,
                 "asset_id_cnu": rnd.choice(["WHIP", str(1704330000 + rnd.randint(100, 999))]),
                 "xre": "NA",
@@ -159,7 +159,7 @@ def build(reset=False):
                 if cs:
                     db.session.add(AuditLog(task_id=t.id, user_id=pic.id, field="coupa_status", old_value="",
                                             new_value=cs, at=t.updated_at))
-        # one repeated GBS invoice number, to show the duplicate check / red highlight
+        # one repeated GBS invoice number, to show the red duplicate highlight in the Excel download
         billed_tasks = [t for t in Task.query.order_by(Task.id).all() if t.data.get("gbs_invoice_number")]
         if len(billed_tasks) > 2:
             billed_tasks[-1].data = {**billed_tasks[-1].data, "gbs_invoice_number": billed_tasks[0].data["gbs_invoice_number"]}

@@ -170,7 +170,8 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     import io
     from openpyxl import load_workbook
     from app import create_app
-    from fields import FIELDS, SHEET_EXTRA, sheet_header
+    from fields import FIELDS, sheet_header
+    from app import remove_duplicate_stts as app_remove_dups
     from models import Task, db
     app = create_app()
     app.config.update(TESTING=True)
@@ -178,22 +179,39 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
         db.session.add_all([
             Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG1", "priority": "Priority Upload",
                        "last_ath": "NA", "wl_date": "2026-07-30", "aws_payment_month": "202611"}),
-            Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG2"}),
+            Task(data={"stt": " 70297011544473 ", "gbs_invoice_number": "SG2"}),  # same STT, entered later
             Task(data={"stt": "123", "gbs_invoice_number": "SG3"}),
         ])
         db.session.commit()
+        assert app_remove_dups() == 1                                    # later duplicate removed, first kept
+        db.session.commit()
+        assert [t.data["gbs_invoice_number"] for t in Task.query.order_by(Task.id)] == ["SG1", "SG3"]
     c = app.test_client()
     c.post("/login", data={"username": "admin", "password": "ChangeMe123!"})
     ws = load_workbook(io.BytesIO(c.get("/export").data)).active
     assert ws["A1"].value is None                                   # blank first row, headers in row 2
-    assert [x.value for x in ws[2]] == [sheet_header(f) for f in FIELDS] + SHEET_EXTRA
+    assert [x.value for x in ws[2]] == [sheet_header(f) for f in FIELDS]   # no Duplicate check / date Inserted
     assert ws["A2"].fill.fgColor.rgb.endswith("CAEDFB") and ws["F2"].fill.fgColor.rgb.endswith("0070C0")
     assert ws["Y3"].value == 70297011544473 and ws["Y3"].number_format == "0"
     assert ws["AL3"].value == "NA" and ws["B3"].font.color.rgb.endswith("FF0000")
-    assert [ws.cell(r, 58).value for r in (3, 4, 5)] == ["Duplicate", "Duplicate", "Unique"]
-    assert {str(k.sqref) for k in ws.conditional_formatting._cf_rules} == {"R2:R5", "Y2:Z5"}
+    assert ws.max_column == len(FIELDS) and ws.max_row == 4
+    assert {str(k.sqref) for k in ws.conditional_formatting._cf_rules} == {"R2:R4", "Y2:Z4"}
     # the exported file imports back cleanly (headers are recognised)
     t = c.get("/import").data.split(b'name="csrf" value="')[1].split(b'"')[0].decode()
     out = io.BytesIO(c.get("/export").data)
     r = c.post("/import", data={"csrf": t, "match_on": "gbs_invoice_number", "file": (out, "back.xlsx")}, follow_redirects=True)
-    assert b"0 created, 3 updated" in r.data
+    assert b"0 created, 2 updated" in r.data
+    # importing rows whose STT already exists (or repeats in the file) leaves them out
+    import csv as _csv
+    buf = io.StringIO()
+    wr = _csv.writer(buf)
+    wr.writerow(["STT", "HAWB"])
+    wr.writerows([["70297011544473", "DUP1"], ["555", "NEW1"], ["555", "DUP2"]])
+    r = c.post("/import", data={"csrf": t, "match_on": "", "file": (io.BytesIO(buf.getvalue().encode()), "dups.csv")},
+               follow_redirects=True)
+    assert b"1 created, 0 updated, 2 duplicate STT row(s) left out" in r.data
+    # a new task cannot reuse an STT either
+    r = c.post("/tasks/new", data={"csrf": t, "stt": "555"}, follow_redirects=True)
+    assert b"is already used by task" in r.data
+    with app.app_context():
+        assert Task.query.count() == 3

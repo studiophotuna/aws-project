@@ -16,7 +16,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.utils import get_column_letter
 
-from fields import (MONTHS, NA_VALUES, SHEET_EXTRA, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
+from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
@@ -63,6 +63,9 @@ def create_app(test_config=None):
             # Posting Month is now the month number, as in the tracker.
             if d.get("posting_month") in MONTHS:
                 t.data = {**d, "posting_month": str(MONTHS.index(d["posting_month"]) + 1)}
+        removed = remove_duplicate_stts()
+        if removed:
+            print(f"Removed {removed} duplicate task(s) with an STT already used by an earlier task.")
         db.session.commit()
 
     register_routes(app)
@@ -99,6 +102,38 @@ def recalc(task):
     task.data = data
 
 
+def stt_key(value):
+    """STT is the task identifier: compare without spaces or letter case."""
+    return str(value or "").strip().upper()
+
+
+def stt_owner(stt, exclude_id=None):
+    """The task that already uses this STT (the first entered one), if any."""
+    key = stt_key(stt)
+    if not key:
+        return None
+    for t in Task.query.order_by(Task.id).all():
+        if t.id != exclude_id and stt_key((t.data or {}).get("stt")) == key:
+            return t
+    return None
+
+
+def remove_duplicate_stts():
+    """Delete later tasks that repeat an STT, keeping the first entered. Returns how many were removed."""
+    seen, removed = set(), 0
+    for t in Task.query.order_by(Task.id).all():
+        key = stt_key((t.data or {}).get("stt"))
+        if not key:
+            continue
+        if key in seen:
+            AuditLog.query.filter_by(task_id=t.id).delete()
+            db.session.delete(t)
+            removed += 1
+        else:
+            seen.add(key)
+    return removed
+
+
 LOCK_STATUS = "Billed - Approved"
 LOCK_MESSAGE = "This task is locked because Coupa Status is Billed - Approved. Only an Admin or Team Lead can update it."
 
@@ -115,6 +150,11 @@ def set_fields(task, values, user, stamp=True):
         return [LOCK_MESSAGE]
     data = dict(task.data or {})
     errors = []
+    if "stt" in values and editable_by(FIELD_BY_KEY["stt"], user.role):
+        first = stt_owner(values.get("stt"), exclude_id=task.id)
+        if first:
+            return [f"STT: '{values['stt'].strip()}' is already used by task #{first.id}. "
+                    "STT is the identifier, so only the first entered task is kept."]
     for f in FIELDS:
         key = f["key"]
         if key not in values or not editable_by(f, user.role):
@@ -530,7 +570,7 @@ def register_routes(app):
                 flash(f"Could not read file: {e}", "error")
                 return redirect(url_for("import_tasks"))
             match_on = request.form.get("match_on", "")  # update existing tasks by this key
-            created = updated = 0
+            created = updated = skipped = 0
             errors = []
             for n, row in enumerate(rows, start=2):
                 values = {}
@@ -543,6 +583,11 @@ def register_routes(app):
                 task = None
                 if match_on and values.get(match_on):
                     task = next((t for t in Task.query.all() if (t.data or {}).get(match_on) == values[match_on]), None)
+                # STT is the identifier: a row whose STT is already used by another task is a duplicate.
+                # The first entered task is kept and the duplicate row is left out.
+                if values.get("stt") and stt_owner(values["stt"], exclude_id=task.id if task else None):
+                    skipped += 1
+                    continue
                 if task is None:
                     task = Task(data={}, status="Unassigned")
                     db.session.add(task)
@@ -572,7 +617,9 @@ def register_routes(app):
                 flash("Nothing was imported - fix the rows above and upload again.", "error")
             else:
                 db.session.commit()
-                flash(f"Import done: {created} created, {updated} updated.", "success")
+                flash(f"Import done: {created} created, {updated} updated"
+                      + (f", {skipped} duplicate STT row(s) left out (the first entered is kept)." if skipped else "."),
+                      "success")
                 return redirect(url_for("allocate"))
         return render_template("import.html")
 
@@ -603,11 +650,9 @@ def register_routes(app):
         if request.args.get("format") == "csv":
             buf = io.StringIO()
             w = csv.writer(buf)
-            w.writerow([sheet_header(f) for f in FIELDS] + SHEET_EXTRA)
-            dup = duplicate_flags(tasks)
+            w.writerow([sheet_header(f) for f in FIELDS])
             for t in tasks:
-                w.writerow([display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS]
-                           + [dup[t.id], fmt_date(t.created_at)])
+                w.writerow([display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS])
             return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
                              download_name=f"aws_project_{date.today():%Y%m%d}.csv")
         wb = Workbook()
@@ -702,25 +747,12 @@ def _logo_url(app):
     return None
 
 
-def duplicate_flags(tasks):
-    """'Duplicate' when the STT or GBS Invoice Number is used on another task, else 'Unique'."""
-    seen = {}
-    for t in Task.query.all():
-        for k in ("stt", "gbs_invoice_number"):
-            v = str((t.data or {}).get(k) or "").strip().upper()
-            if v:
-                seen.setdefault((k, v), set()).add(t.id)
-    return {t.id: "Duplicate" if any(len(seen.get((k, str((t.data or {}).get(k) or "").strip().upper()), ())) > 1
-                                     for k in ("stt", "gbs_invoice_number") if (t.data or {}).get(k)) else "Unique"
-            for t in tasks}
-
-
 def write_tracker_sheet(ws, tasks):
     """Write tasks in the team's tracker layout: blank row 1, coloured headers in row 2,
     one row per task from row 3, duplicate highlighting on GBS Invoice Number and STT/HAWB."""
     thin = Side(style="thin", color="000000")
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    headers = [(sheet_header(f), sheet_band(f), f) for f in FIELDS] + [(h, "extra", None) for h in SHEET_EXTRA]
+    headers = [(sheet_header(f), sheet_band(f), f) for f in FIELDS]
     for col, (text, band, f) in enumerate(headers, start=1):
         fill, colour = SHEET_STYLE[band]
         if f and f["key"] in SHEET_YELLOW:
@@ -731,10 +763,9 @@ def write_tracker_sheet(ws, tasks):
         c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
         c.border = box
     ws.row_dimensions[2].height = 105
-    dup = duplicate_flags(tasks)
     for r, t in enumerate(tasks, start=3):
         d = t.data or {}
-        values = [_cell(f, d.get(f["key"])) for f in FIELDS] + [dup[t.id], t.created_at.date() if t.created_at else None]
+        values = [_cell(f, d.get(f["key"])) for f in FIELDS]
         for col, v in enumerate(values, start=1):
             c = ws.cell(row=r, column=col, value=v)
             key = FIELDS[col - 1]["key"] if col <= len(FIELDS) else None
@@ -743,7 +774,7 @@ def write_tracker_sheet(ws, tasks):
             c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=(col == 1))
             c.border = box
             if isinstance(v, (date, datetime)):
-                c.number_format = "d-mmm" if col == len(values) else "DD/MM/YYYY"
+                c.number_format = "DD/MM/YYYY"
             elif isinstance(v, int):
                 c.number_format = "0"
     for letter, width in SHEET_WIDTHS.items():

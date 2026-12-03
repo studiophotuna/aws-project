@@ -136,14 +136,12 @@ SHEET_HEADERS = {
     "bwc_date": "Billing Window Close Date Formula\nDD,MM,YYY", "invoicing_partner_name": "Invoicing Partner Name ",
     "invoicing_partner_id": "Invoicing Partner ID ", "document_number": "Document Number\n(IP number)",
 }
-SHEET_EXTRA = ["Duplicate check", "date Inserted"]  # added after Amount Billed to AWS
 
 # Header colours: (fill, font colour) per band, plus yellow-font exceptions.
 SHEET_STYLE = {
     "formulated_band": ("CAEDFB", "FF0000"),   # BWC .. Country Code
     "external_band": ("C0E6F5", "000000"),     # Coupa Status, AWS Payment Month
     "main": ("0070C0", "FFFFFF"),
-    "extra": ("44B3E1", "FF0000"),             # Duplicate check, date Inserted
 }
 SHEET_YELLOW = {"tango_module", "file_type", "region", "country_abbreviation", "country", "document_number"}
 SHEET_WIDTHS = {  # column letter -> width, copied from the sample
@@ -151,7 +149,7 @@ SHEET_WIDTHS = {  # column letter -> width, copied from the sample
     "N": 6.1, "O": 7.4, "P": 17.6, "Q": 8.7, "R": 11.7, "S": 78.1, "T": 198.4, "U": 8.4, "V": 15.0, "W": 8.9,
     "X": 12.0, "Y": 15.1, "Z": 12.0, "AA": 11.0, "AB": 5.4, "AC": 10.1, "AD": 9.1, "AE": 9.3, "AG": 40.3,
     "AH": 7.1, "AI": 9.3, "AJ": 9.4, "AK": 9.1, "AM": 9.0, "AO": 10.1, "AP": 14.7, "AQ": 8.3, "AR": 9.0,
-    "AT": 9.1, "AU": 9.0, "AW": 8.0, "AY": 11.0, "BA": 9.1, "BB": 8.7, "BD": 8.6, "BG": 8.1,
+    "AT": 9.1, "AU": 9.0, "AW": 8.0, "AY": 11.0, "BA": 9.1, "BB": 8.7, "BD": 8.6,
 }
 
 
