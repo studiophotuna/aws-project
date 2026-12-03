@@ -47,7 +47,7 @@ def F(key, label, group, type="text", options=None, formula=False):
 
 FIELDS = [
     # Formulated
-    F("bwc", "BWC", "formulated", formula=True),        # status from Billing Window Close Date
+    F("bwc", "BWC", "formulated", "date", formula=True),  # = Billing Window Close Date
     # Manual update PIC
     F("priority", "Priority", "manual_pic", "select", LEVELS),
     F("manual_coupa_submission_date", "Manual Coupa Submission date", "manual_pic", "date"),
@@ -121,7 +121,7 @@ DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
 
 # Columns shown in the task list tables (keep short).
 LIST_COLUMNS = ["stt", "bwc", "priority", "pic", "week", "wl_date", "hawb", "project_id",
-                "gbs_invoice_number", "destination_country", "coupa_status", "bwc_date"]
+                "gbs_invoice_number", "destination_country", "coupa_status"]
 
 
 def editable_by(field, role):

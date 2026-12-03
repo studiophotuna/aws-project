@@ -13,7 +13,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from fields import DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, editable_by
-from formulas import apply_formulas, fmt_date, parse_date
+from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from models import AuditLog, DestinationLookup, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
@@ -46,6 +46,12 @@ def create_app(test_config=None):
             admin.set_password(os.environ.get("ADMIN_PASSWORD", "ChangeMe123!"))
             db.session.add(admin)
             db.session.commit()
+        # BWC used to hold a status word; it now mirrors the Billing Window Close Date.
+        for t in Task.query.all():
+            d = t.data or {}
+            if d.get("bwc", "") != (d.get("bwc_date") or ""):
+                t.data = {**d, "bwc": d.get("bwc_date") or ""}
+        db.session.commit()
 
     register_routes(app)
     return app
@@ -178,7 +184,7 @@ def register_routes(app):
         return {"csrf_token": session["csrf"], "GROUPS": GROUPS, "FIELDS": FIELDS,
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
-                "editable_by": editable_by, "year": date.today().year, "today_str": fmt_date(date.today()),
+                "editable_by": editable_by, "bwc_status": bwc_status, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
     @app.before_request

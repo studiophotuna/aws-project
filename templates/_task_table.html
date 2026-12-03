@@ -2,7 +2,7 @@
 {% set SELECT_COLS = ['status', 'bwc', 'priority', 'pic', 'week', 'destination_country', 'coupa_status'] %}
 {% set cols = ['stt', 'status'] + (LIST_COLUMNS | reject('equalto', 'stt') | list) %}
 <div class="table-wrap">
-<table class="tasks">
+<table class="tasks" data-key="{{ request.endpoint }}">
   <thead>
     <tr>
       {% if selectable %}<th><input type="checkbox" class="pick-all" aria-label="Select all shown tasks"></th>{% endif %}
@@ -29,7 +29,8 @@
         {% else %}
           {% set v = display_value(k, d.get(k)) %}
           {% if k == 'bwc' %}
-            <td data-v="{{ v.split(' (')[0] if v else '' }}">{% if v %}<span class="bwc {{ 'closed' if v == 'Closed' else ('soon' if v.startswith('Closing') else 'open') }}">{{ v }}</span>{% endif %}</td>
+            {% set st = bwc_status(d.get('bwc')) %}
+            <td data-v="{{ v }}" data-g="{{ st }}">{% if v %}<span class="bwc {{ {'Closed': 'closed', 'Open': 'open'}.get(st, 'soon') }}" title="{{ st }}">{{ v }}</span>{% endif %}</td>
           {% else %}
             <td data-v="{{ v }}">{{ v }}</td>
           {% endif %}

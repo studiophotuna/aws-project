@@ -124,3 +124,4 @@ input.date:not(:placeholder-shown):invalid+.tip::before{border-bottom-color:#c62
 .frow th { background: #fff; padding: 4px 6px; }
 .frow input, .frow select { width: 100%; min-width: 84px; font-size: 12px; padding: 4px 6px; }
 .frow .on { border-color: var(--primary); background: #eef6fd; }
+.frow select[data-cf=bwc] { min-width: 168px; }

@@ -56,7 +56,7 @@ def test_full_flow(client):
     assert b"1 updated" in r.data
     with client.app.app_context():
         task = db.session.get(Task, tid)
-        assert task.data["bwc_date"] == "2099-12-31" and task.data["bwc"] == "Open"
+        assert task.data["bwc_date"] == "2099-12-31" and task.data["bwc"] == "2099-12-31"
         assert task.data["hawb"] == "H1" and task.data["project_id"] == "P1"
     client.get("/logout")
 

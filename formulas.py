@@ -44,18 +44,9 @@ def apply_formulas(data, destination_lookup, today=None):
     wl = _safe(data.get("wl_date"))
     data["week"] = str(wl.isocalendar()[1]) if wl else ""
 
-    # BWC = status of the billing window, from the imported Billing Window Close Date
+    # BWC = the Billing Window Close Date (imported from its separate file)
     bwc_date = _safe(data.get("bwc_date"))
-    if not bwc_date:
-        data["bwc"] = ""
-    else:
-        days_left = (bwc_date - today).days
-        if days_left < 0:
-            data["bwc"] = "Closed"
-        elif days_left <= BWC_WARNING_DAYS:
-            data["bwc"] = f"Closing soon ({days_left}d)"
-        else:
-            data["bwc"] = "Open"
+    data["bwc"] = bwc_date.isoformat() if bwc_date else ""
 
     # Region / Country Abbreviation / Country from the destination lookup table
     dest = (data.get("destination_country") or "").strip().upper()
@@ -66,6 +57,19 @@ def apply_formulas(data, destination_lookup, today=None):
     # Country Code follows the destination's abbreviation
     data["country_code"] = data["country_abbreviation"]
     return data
+
+
+def bwc_status(value, today=None):
+    """Urgency of a BWC date, used for colour and the BWC filter."""
+    d = _safe(value)
+    if not d:
+        return ""
+    days_left = (d - (today or date.today())).days
+    if days_left < 0:
+        return "Closed"
+    if days_left <= BWC_WARNING_DAYS:
+        return "Closing within 7 days"
+    return "Open"
 
 
 def _safe(value):
