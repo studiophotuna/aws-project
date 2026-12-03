@@ -91,6 +91,27 @@ class AuditLog(db.Model):
     task = db.relationship("Task")
 
 
+class Announcement(db.Model):
+    """Internal announcement shown in the banner strip on the Home page."""
+    TONES = {"navy": "Navy", "blue": "Blue", "important": "Important (orange)"}
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(120), nullable=False)
+    body = db.Column(db.String(300), default="")
+    link = db.Column(db.String(500), default="")
+    tone = db.Column(db.String(20), default="navy")
+    until = db.Column(db.Date, nullable=True)  # hidden after this day
+    active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    created_by = db.relationship("User")
+
+    @property
+    def live(self):
+        from datetime import date
+        return self.active and (self.until is None or self.until >= date.today())
+
+
 class DestinationLookup(db.Model):
     """Destination country -> Region / Country Abbreviation / Country."""
     id = db.Column(db.Integer, primary_key=True)

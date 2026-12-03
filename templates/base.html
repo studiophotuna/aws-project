@@ -65,6 +65,7 @@
   {% endif %}
   <div class="rail-group rail-foot">
     <h3>General</h3>
+    {% if current_user.is_lead %}{{ nav('announcements', 'Announcements', 'megaphone') }}{% endif %}
     {{ nav('change_password', 'Change password', 'key') }}
     {{ nav('logout', 'Log out', 'logout') }}
   </div>

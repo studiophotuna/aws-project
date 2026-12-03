@@ -300,3 +300,31 @@ body.auth .flash { max-width: 420px; margin: 16px auto 0; }
 .report-result b { font-size: 18px; }
 .roles-table { width: 100%; }
 .roles-table td:not(:first-child), .roles-table th:not(:first-child) { text-align: center; }
+
+/* Announcement banners (Home) */
+.banners { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 16px 0; }
+.banner { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-height: 104px; padding: 18px 22px; border-radius: 6px; color: #fff; text-decoration: none; background: var(--navy); }
+.banner::after { content: ""; position: absolute; right: -40px; top: -40px; width: 150px; height: 150px; border-radius: 50%; border: 22px solid rgba(255, 255, 255, .07); }
+.banner b { font-size: 19px; line-height: 1.25; }
+.banner span { opacity: .9; }
+.banner small { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; opacity: .9; }
+.banner.t-navy { background: linear-gradient(120deg, #0b2a63, #12397f); }
+.banner.t-blue { background: linear-gradient(120deg, #1f74bb, #3f8fd0); }
+.banner.t-important { background: linear-gradient(120deg, #c25e00, #e07b1f); }
+a.banner:hover { filter: brightness(1.06); }
+.banner-empty { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 16px 0; padding: 14px; border: 1px dashed #c4ccd6; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.banner-empty:hover { color: var(--primary); border-color: var(--primary); }
+.ann-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px auto; gap: 16px; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.ann-row:last-child { border-bottom: 0; }
+.banner.mini { min-height: 0; padding: 10px 14px; }
+.banner.mini b { font-size: 14px; }
+.banner.mini::after { display: none; }
+.ann-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+/* Billed - Approved lock */
+.lock { color: var(--muted); vertical-align: -3px; }
+.lock .ico { width: 14px; height: 14px; }
+.lock-note { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #c9dcef; background: var(--tint); border-radius: 8px; color: var(--navy); }
+.lock-note b { display: block; }
+.locked [data-save], .locked [data-finish] { display: none !important; }
+@media (max-width: 860px) { .ann-row { grid-template-columns: minmax(0, 1fr); } }

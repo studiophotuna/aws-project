@@ -3,11 +3,15 @@
   const body = document.body, rail = document.getElementById("rail"), btn = document.getElementById("navtoggle"),
         scrim = document.getElementById("scrim"), find = document.getElementById("findpage");
   if (!rail) return;
-  function setOpen(open) {
+  let hoverTimer = null, byHover = false;
+  function setOpen(open, viaHover) {
+    clearTimeout(hoverTimer);
+    byHover = open && !!viaHover;
     body.classList.toggle("nav-open", open);
     btn.setAttribute("aria-expanded", open);
     scrim.hidden = !open;
-    if (open) find.focus(); else { find.value = ""; filter(); }
+    if (open && !viaHover) find.focus();
+    if (!open) { find.value = ""; filter(); }
   }
   function filter() {
     const q = find.value.trim().toLowerCase();
@@ -18,6 +22,16 @@
     });
   }
   btn.addEventListener("click", () => setOpen(!body.classList.contains("nav-open")));
+  // Resting the pointer on the icon rail for 2 seconds opens the full menu;
+  // moving away closes it again (only when it was opened this way).
+  rail.addEventListener("mouseenter", () => {
+    if (body.classList.contains("nav-open")) return;
+    hoverTimer = setTimeout(() => setOpen(true, true), 2000);
+  });
+  rail.addEventListener("mouseleave", () => {
+    clearTimeout(hoverTimer);
+    if (byHover && document.activeElement !== find) setOpen(false);
+  });
   document.getElementById("navclose").addEventListener("click", () => setOpen(false));
   scrim.addEventListener("click", () => setOpen(false));
   document.addEventListener("keydown", e => { if (e.key === "Escape" && body.classList.contains("nav-open")) setOpen(false); });

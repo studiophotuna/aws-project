@@ -15,7 +15,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from fields import (COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
-from models import ROLES, AuditLog, DestinationLookup, Task, User, db
+from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
 
@@ -88,8 +88,20 @@ def recalc(task):
     task.data = data
 
 
+LOCK_STATUS = "Billed - Approved"
+LOCK_MESSAGE = "This task is locked because Coupa Status is Billed - Approved. Only an Admin or Team Lead can update it."
+
+
+def task_locked(task, user=None):
+    """Approved in Coupa: only Admin / Team Lead may change the task any more."""
+    user = user or current_user
+    return bool(task) and (task.data or {}).get("coupa_status") == LOCK_STATUS and not user.is_lead
+
+
 def set_fields(task, values, user):
     """Validate & store submitted values. Returns list of error messages."""
+    if task_locked(task, user):
+        return [LOCK_MESSAGE]
     data = dict(task.data or {})
     errors = []
     for f in FIELDS:
@@ -241,7 +253,7 @@ def register_routes(app):
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
                 "editable_by": editable_by, "bwc_status": bwc_status,
-                "STEPS": STEPS, "readonly_note": readonly_note, "ROLES": ROLES, "year": date.today().year, "today_str": fmt_date(date.today()),
+                "STEPS": STEPS, "readonly_note": readonly_note, "task_locked": task_locked, "LOCK_STATUS": LOCK_STATUS, "ROLES": ROLES, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
     @app.before_request
@@ -305,8 +317,48 @@ def register_routes(app):
         latest = mine.order_by(Task.updated_at.desc()).limit(6).all()
         pics = User.query.filter_by(active=True).order_by(User.full_name).all()
         lookup = {k: v for k, v in DestinationLookup.as_dict().items()}
+        banners = [a for a in Announcement.query.order_by(Announcement.created_at.desc()).all() if a.live][:3]
         return render_template("home.html", soon=soon, overdue=overdue, activity=activity, latest=latest,
-                               pics=pics, lookup=lookup, coupa=COUPA_STATUSES)
+                               pics=pics, lookup=lookup, coupa=COUPA_STATUSES, banners=banners)
+
+    @app.route("/announcements", methods=["GET", "POST"])
+    @login_required
+    def announcements():
+        lead_required()
+        if request.method == "POST":
+            action = request.form.get("action")
+            if action == "create":
+                title = request.form.get("title", "").strip()
+                until_raw = request.form.get("until", "").strip()
+                try:
+                    until = parse_date(until_raw) if until_raw else None
+                except ValueError as e:
+                    flash(f"Show until: {e}", "error")
+                    return redirect(url_for("announcements"))
+                link = request.form.get("link", "").strip()
+                if link and not link.startswith(("http://", "https://", "/")):
+                    link = "https://" + link
+                if not title:
+                    flash("A title is required.", "error")
+                else:
+                    tone = request.form.get("tone")
+                    db.session.add(Announcement(title=title[:120], body=request.form.get("body", "").strip()[:300],
+                                                link=link[:500], tone=tone if tone in Announcement.TONES else "navy",
+                                                until=until, created_by_id=current_user.id))
+                    db.session.commit()
+                    flash("Announcement published on the Home page.", "success")
+            else:
+                a = db.get_or_404(Announcement, int(request.form.get("id", 0)))
+                if action == "toggle":
+                    a.active = not a.active
+                    flash(f"Announcement {'shown' if a.active else 'hidden'}.", "success")
+                elif action == "delete":
+                    db.session.delete(a)
+                    flash("Announcement deleted.", "success")
+                db.session.commit()
+            return redirect(url_for("announcements"))
+        items = Announcement.query.order_by(Announcement.created_at.desc()).all()
+        return render_template("announcements.html", items=items, tones=Announcement.TONES)
 
     @app.route("/tasks")
     @login_required
@@ -355,6 +407,9 @@ def register_routes(app):
         if not current_user.is_lead and task.pic_id != current_user.id:
             abort(403)
         if request.method == "POST":
+            if task_locked(task):
+                flash(LOCK_MESSAGE, "error")
+                return redirect(url_for("edit_task", task_id=task.id))
             errors = set_fields(task, request.form, current_user)
             new_status = request.form.get("status")
             if new_status in STATUSES[1:] and task.pic_id and new_status != task.status:

@@ -3,6 +3,8 @@
 {% block title %}{{ (task.data or {}).get('stt') or ('Task #' ~ task.id) if task else 'New task' }}{% endblock %}
 {% block content %}
 {% set d = (task.data or {}) if task else {} %}
+{% set locked = task_locked(task) %}
+{% set approved = task and d.get('coupa_status') == LOCK_STATUS %}
 <div class="task-layout {{ 'with-history' if task }}">
   <div class="task-main">
     <div class="page-head">
@@ -20,6 +22,7 @@
       </div>
     </div>
 
+    {% if approved %}<div class="lock-note">{{ icon('lock') }}<div><b>Billed - Approved</b>{% if locked %}This task is locked. Only an Admin or Team Lead can update it.{% else %}Only an Admin or Team Lead can update this task. PICs see it as read only.{% endif %}</div></div>{% endif %}
     <ol class="stepper" aria-label="Steps">
       {% for s in STEPS %}
         <li><button type="button" data-goto="{{ loop.index0 }}"><span class="num">{{ loop.index }}</span><span class="lbl">{{ s.title }}<small class="cnt"></small></span></button></li>
@@ -27,7 +30,7 @@
       <li><button type="button" data-goto="{{ STEPS|length }}"><span class="num">✓</span><span class="lbl">Review &amp; save<small></small></span></button></li>
     </ol>
 
-    <form method="post" id="taskform" class="card step-card" data-step="{{ cur_step }}" novalidate>
+    <form method="post" id="taskform" class="card step-card{{ ' locked' if locked }}" data-step="{{ cur_step }}" novalidate>
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
       <input type="hidden" name="step" value="{{ cur_step }}">
       {% for s in STEPS %}
@@ -39,8 +42,8 @@
           {% set stored = d.get(f.key) %}
           {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
           <label class="{{ 'wide' if f.type == 'textarea' }}" data-label="{{ f.label }}"><span class="lab">{{ f.label }}</span>
-            {% if not editable_by(f, current_user.role) %}
-              <input value="{{ value }}" readonly class="ro" title="{{ readonly_note(f) }}">
+            {% if locked or not editable_by(f, current_user.role) %}
+              <input value="{{ value }}" readonly class="ro" title="{{ 'Locked: Billed - Approved' if locked else readonly_note(f) }}">
             {% elif f.type == 'select' %}
               <select name="{{ f.key }}"><option value=""></option>
                 {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
@@ -64,7 +67,7 @@
       <section class="step" data-review {% if cur_step != STEPS|length %}hidden{% endif %}>
         <h2>Review &amp; save</h2>
         <p class="hint">Check the details below, then save. Empty fields are shown as "—".</p>
-        {% if task and task.pic_id %}
+        {% if task and task.pic_id and not locked %}
         <label class="status-pick"><span class="lab">Task status</span>
           <select name="status">{% for s in STATUSES[1:] %}<option {% if task.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
         </label>

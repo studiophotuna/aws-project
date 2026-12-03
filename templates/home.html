@@ -67,6 +67,21 @@
   </section>
 </div>
 
+{% if banners %}
+<div class="banners">
+  {% for b in banners %}
+  {% set tag = 'a' if b.link else 'div' %}
+  <{{ tag }} class="banner t-{{ b.tone }}"{% if b.link %} href="{{ b.link }}" target="_blank" rel="noopener"{% endif %}>
+    <b>{{ b.title }}</b>
+    {% if b.body %}<span>{{ b.body }}</span>{% endif %}
+    {% if b.link %}<small>Read more {{ icon('chev') }}</small>{% endif %}
+  </{{ tag }}>
+  {% endfor %}
+</div>
+{% elif current_user.is_lead %}
+<a class="banner-empty" href="{{ url_for('announcements') }}">{{ icon('megaphone') }} No announcements. Add one for the team</a>
+{% endif %}
+
 <div class="home-grid">
   <section class="card flush">
     <div class="list-head"><h2>Recent activity</h2><a href="{{ url_for('dashboard') }}" class="quiet">{{ 'All tasks' if current_user.is_lead else 'My tasks' }} {{ icon('chev') }}</a></div>

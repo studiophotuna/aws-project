@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Announcements{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Announcements</h1>
+    <p class="hint">Messages for the team, shown as banners on everyone's Home page. The three newest live announcements are shown.</p>
+  </div>
+</div>
+<section class="card">
+  <h2>New announcement</h2>
+  <form method="post" class="report-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="create">
+    <label style="grid-column: span 2"><span class="lab">Title</span><input name="title" maxlength="120" required placeholder="e.g. Month-end cut-off on 28/12"></label>
+    <label style="grid-column: span 2"><span class="lab">Message (optional)</span><input name="body" maxlength="300" placeholder="One short sentence"></label>
+    <label><span class="lab">Link (optional)</span><input name="link" maxlength="500" placeholder="https://…"></label>
+    <label><span class="lab">Colour</span><select name="tone">{% for k, l in tones.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+    <label class="has-tip"><span class="lab">Show until (optional)</span><input name="until" class="date" placeholder="DD/MM/YYYY" pattern="\d{1,2}[\/,.\-]\d{1,2}[\/,.\-]\d{4}" autocomplete="off"><span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}. Leave blank to keep it until you hide it.</span></label>
+    <div class="report-actions" style="grid-column: 1 / -1; margin-top: 4px"><button class="primary">Publish</button></div>
+  </form>
+</section>
+
+<section class="card flush">
+  <div class="list-head"><h2>All announcements</h2></div>
+  {% for a in items %}
+  <div class="ann-row">
+    <span class="banner mini t-{{ a.tone }}"><b>{{ a.title }}</b>{% if a.body %}<span>{{ a.body }}</span>{% endif %}</span>
+    <div class="ann-meta">
+      <span class="status {{ 's-in-progress' if a.live else 's-completed' }}">{{ 'Live' if a.live else ('Hidden' if not a.active else 'Expired') }}</span>
+      <small class="muted">{% if a.until %}Until {{ a.until.strftime('%d/%m/%Y') }} · {% endif %}{{ a.created_by.display_name if a.created_by else '' }}, {{ a.created_at.strftime('%d/%m/%Y') }}</small>
+    </div>
+    <form method="post" class="row-actions">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ a.id }}">
+      <button name="action" value="toggle">{{ 'Hide' if a.active else 'Show' }}</button>
+      <button name="action" value="delete" class="link-danger">Delete</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="muted pad">No announcements yet.</p>
+  {% endfor %}
+</section>
+{% endblock %}

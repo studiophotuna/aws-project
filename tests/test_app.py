@@ -63,6 +63,8 @@ def test_full_flow(client):
     login(client, "jane", "password1")
     assert b"H1" in client.get("/tasks").data
     t = csrf(client, f"/tasks/{tid}")
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "31/02/2026"}, follow_redirects=True)
+    assert b"not a valid date" in r.data
     client.post(f"/tasks/{tid}", data={"csrf": t, "status": "In Progress", "gbs_inv_date": "10/12/2026",
                                        "amount_billed_to_aws": "1,250.50", "hawb": "HACK",
                                        "coupa_status": "Billed - Approved"})
@@ -73,11 +75,31 @@ def test_full_flow(client):
         assert task.data["amount_billed_to_aws"] == "1250.50"
         assert task.data["coupa_status"] == "Billed - Approved"
         assert task.data["hawb"] == "H1"   # PIC cannot edit Tango columns
-    r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "31/02/2026"}, follow_redirects=True)
-    assert b"not a valid date" in r.data
+    # Billed - Approved: the PIC can no longer change anything
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "11/12/2026", "status": "Completed"}, follow_redirects=True)
+    assert b"locked because Coupa Status is Billed - Approved" in r.data
+    assert b'name="gbs_inv_date"' not in r.data
+    with client.app.app_context():
+        task = db.session.get(Task, tid)
+        assert task.data["gbs_inv_date"] == "2026-12-10" and task.status == "In Progress"
     assert client.get("/allocate").status_code == 403
     x = client.get("/export")
     assert x.status_code == 200 and x.data[:2] == b"PK"
+    client.get("/logout")
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, f"/tasks/{tid}")
+    client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "11/12/2026", "coupa_status": "Billed - Disputed"})
+    with client.app.app_context():
+        assert db.session.get(Task, tid).data["gbs_inv_date"] == "2026-12-11"  # admin can still edit
+    t = csrf(client, "/announcements")
+    client.post("/announcements", data={"csrf": t, "action": "create", "title": "Cut-off Friday", "tone": "important", "until": "31/12/2099"})
+    client.post("/announcements", data={"csrf": t, "action": "create", "title": "Old news", "until": "01/01/2020"})
+    home = client.get("/").data
+    assert b"Cut-off Friday" in home and b"Old news" not in home
+    client.get("/logout")
+    login(client, "jane", "password1")
+    assert client.get("/announcements").status_code == 403
+    assert b"Cut-off Friday" in client.get("/").data
 
 
 def test_reports_and_roles(tmp_path, monkeypatch):

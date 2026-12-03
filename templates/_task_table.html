@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon %}
 {# Task list with instant column filters (static/filters.js). #}
 {% set SELECT_COLS = ['status', 'bwc', 'priority', 'pic', 'week', 'destination_country', 'coupa_status'] %}
 {% set cols = ['stt', 'status'] + (LIST_COLUMNS | reject('equalto', 'stt') | list) %}
@@ -23,7 +24,7 @@
       {% if selectable %}<td><input type="checkbox" name="task_ids" value="{{ t.id }}"></td>{% endif %}
       {% for k in cols %}
         {% if k == 'stt' %}
-          <td data-v="{{ d.get('stt', '') }}"><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ d.get('stt') or 'No STT (#' ~ t.id ~ ')' }}</a></td>
+          <td data-v="{{ d.get('stt', '') }}"><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ d.get('stt') or 'No STT (#' ~ t.id ~ ')' }}</a>{% if d.get('coupa_status') == LOCK_STATUS %} <span class="lock" title="Billed - Approved: only Admin or Team Lead can update">{{ icon('lock') }}</span>{% endif %}</td>
         {% elif k == 'status' %}
           <td data-v="{{ t.status }}"><span class="status s-{{ t.status|lower|replace(' ', '-') }}">{{ t.status }}</span></td>
         {% else %}
