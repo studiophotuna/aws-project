@@ -11,9 +11,9 @@
 
 <div class="stats">
   {% if current_user.is_admin %}<div class="stat"><span>Unassigned</span><b>{{ counts['Unassigned'] }}</b></div>{% endif %}
-  <div class="stat s-blue"><span>Open</span><b>{{ counts['Open'] }}</b></div>
-  <div class="stat s-amber"><span>In progress</span><b>{{ counts['In Progress'] }}</b></div>
-  <div class="stat s-green"><span>Completed</span><b>{{ counts['Completed'] }}</b></div>
+  <div class="stat"><span>Open</span><b>{{ counts['Open'] }}</b></div>
+  <div class="stat"><span>In progress</span><b>{{ counts['In Progress'] }}</b></div>
+  <div class="stat"><span>Completed</span><b>{{ counts['Completed'] }}</b></div>
   <div class="stat s-red"><span>BWC closed or within 7 days</span><b>{{ counts['urgent'] }}</b></div>
 </div>
 
@@ -26,7 +26,7 @@
     <div class="wlr">
       <a href="{{ url_for('dashboard', pic=row.user.id) }}">{{ row.user.display_name }}</a>
       <div class="bar" style="width: {{ (total / max_load * 100)|round(1) }}%">
-        {% for s, c in [('Open', 'var(--blue)'), ('In Progress', 'var(--amber)'), ('Completed', 'var(--green)')] %}
+        {% for s, c in [('Open', 'var(--wl-open)'), ('In Progress', 'var(--wl-prog)'), ('Completed', 'var(--wl-done)')] %}
           {% if total %}<i style="width: {{ (row[s] / total * 100)|round(1) }}%; background: {{ c }}" title="{{ s }}: {{ row[s] }}"></i>{% endif %}
         {% endfor %}
       </div>
@@ -34,7 +34,7 @@
     </div>
   {% endfor %}
   </div>
-  <div class="key"><span><i style="background: var(--blue)"></i>Open</span><span><i style="background: var(--amber)"></i>In progress</span><span><i style="background: var(--green)"></i>Completed</span></div>
+  <div class="key"><span><i style="background: var(--wl-open)"></i>Open</span><span><i style="background: var(--wl-prog)"></i>In progress</span><span><i style="background: var(--wl-done)"></i>Completed</span></div>
 </section>
 {% endif %}
 

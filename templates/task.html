@@ -18,12 +18,6 @@
         </div>
         {% endif %}
       </div>
-      {% if task and current_user.is_admin %}
-      <form method="post" action="{{ url_for('delete_task', task_id=task.id) }}" class="del-form">
-        <input type="hidden" name="csrf" value="{{ csrf_token }}">
-        <button class="link-danger" type="button" data-confirm>Delete task</button>
-      </form>
-      {% endif %}
     </div>
 
     <ol class="stepper" aria-label="Steps">
@@ -106,6 +100,12 @@
     <p class="muted">No changes yet.</p>
     {% endif %}
     <p class="muted small">Times are in UTC.</p>
+    {% if current_user.is_admin %}
+    <form method="post" action="{{ url_for('delete_task', task_id=task.id) }}" class="del-form">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <button class="link-danger" type="button" data-confirm>Delete task</button>
+    </form>
+    {% endif %}
   </aside>
   {% endif %}
 </div>
