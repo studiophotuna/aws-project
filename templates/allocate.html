@@ -13,7 +13,7 @@
         {% for u in pics %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}
       </select>
     </label>
-    <label>WL Date <input name="wl_date" placeholder="DD/MM/YYYY" pattern="\d{1,2}[/,.\-]\d{1,2}[/,.\-]\d{4}"></label>
+    <label class="has-tip">WL Date <input name="wl_date" class="date" placeholder="DD/MM/YYYY" pattern="\d{1,2}[/,.\-]\d{1,2}[/,.\-]\d{4}" autocomplete="off"><span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}. Leave blank for today.</span></label>
     <button class="primary">Allocate selected</button>
   </div>
   {% with selectable=true %}{% include "_task_table.html" %}{% endwith %}

@@ -175,7 +175,7 @@ def register_routes(app):
         return {"csrf_token": session["csrf"], "GROUPS": GROUPS, "FIELDS": FIELDS,
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
-                "editable_by": editable_by, "year": date.today().year,
+                "editable_by": editable_by, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
     @app.before_request

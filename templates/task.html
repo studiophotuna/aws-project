@@ -32,7 +32,7 @@
         {% set stored = (task.data or {}).get(f.key) if task else '' %}
         {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
         {% set can_edit = editable_by(f, current_user.role) %}
-        <label class="{{ 'wide' if f.type == 'textarea' }}">{{ f.label }}{% if f.type == 'date' %} <small>DD/MM/YYYY</small>{% endif %}
+        <label class="{{ 'wide' if f.type == 'textarea' }}">{{ f.label }}
           {% if not can_edit %}
             <input value="{{ value }}" readonly class="ro">
           {% elif f.type == 'select' %}
@@ -42,7 +42,8 @@
           {% elif f.type == 'textarea' %}
             <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>
           {% elif f.type == 'date' %}
-            <input name="{{ f.key }}" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[/,.\-]\d{1,2}[/,.\-]\d{4}">
+            <input name="{{ f.key }}" class="date" value="{{ value }}" placeholder="DD/MM/YYYY" pattern="\d{1,2}[/,.\-]\d{1,2}[/,.\-]\d{4}" autocomplete="off">
+            <span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}</span>
           {% elif f.type == 'number' %}
             <input name="{{ f.key }}" value="{{ value }}" inputmode="decimal">
           {% else %}
