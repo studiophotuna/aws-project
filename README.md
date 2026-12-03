@@ -8,6 +8,7 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | | Admin | Team Lead | Specialist | Associate |
 |---|---|---|---|---|
 | Work on own tasks, download own reports | ✓ | ✓ | ✓ | ✓ |
+| Allocate tasks to Associates (unassigned tasks and tasks held by Associates) | ✓ | ✓ | ✓ | |
 | See all tasks, allocate, create/import tasks, edit Tango columns | ✓ | ✓ | | |
 | Manage users and destination lookup, delete tasks | ✓ | | | |
 
@@ -28,6 +29,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 
 - Dates are entered and shown as **DD/MM/YYYY**.
 - **Import** Tango downloads (CSV or .xlsx); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
+- **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, destination lookup), recent activity, upcoming BWC closings and latest updated tasks.
+- Layout: top bar with the main action and account menu; an icon rail on the left that opens into a full menu with *Find a page*.
 - **Reports** page (sidebar): pick PIC, status, BWC state and WL Date range, preview, then **Download Excel** (same two-row header layout) or **Download CSV**. Every task list also has **Export shown to Excel** for exactly the rows on screen.
 - BWC dates are highlighted red when closed and orange when closing within 7 days.
 - Change history per task (who changed what, when).

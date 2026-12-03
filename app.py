@@ -12,7 +12,7 @@ from flask_login import (LoginManager, current_user, login_required,
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from fields import (DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
+from fields import (COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from models import ROLES, AuditLog, DestinationLookup, Task, User, db
@@ -144,14 +144,24 @@ def requested_step():
         return 0
 
 
-def visible_tasks():
+def allocation_scope(q):
+    """Limit a Task query to what the current user may allocate."""
+    if current_user.is_lead:
+        return q
+    associates = [u.id for u in User.query.filter_by(role="associate").all()]
+    return q.filter(db.or_(Task.pic_id.is_(None), Task.pic_id.in_(associates)))
+
+
+def visible_tasks(scope="view"):
     q = Task.query
-    if not current_user.is_lead:
+    if scope == "allocate":
+        q = allocation_scope(q)
+    elif not current_user.is_lead:
         q = q.filter(Task.pic_id == current_user.id)
     pic = request.args.get("pic", "")
     status = request.args.get("status", "")
     search = request.args.get("q", "").strip().lower()
-    if current_user.is_lead and pic:
+    if (current_user.is_lead or scope == "allocate") and pic:
         q = q.filter(Task.pic_id == (None if pic == "none" else int(pic)))
     if status:
         q = q.filter(Task.status == status)
@@ -163,6 +173,10 @@ def visible_tasks():
     tasks = q.order_by(Task.id.desc()).all()
     if search:
         tasks = [t for t in tasks if any(search in str(v).lower() for v in (t.data or {}).values())]
+    for f in FIELDS:  # per-column search from the Home page, e.g. f_hawb=HAWB123
+        v = request.args.get("f_" + f["key"], "").strip().lower()
+        if v:
+            tasks = [t for t in tasks if v in str((t.data or {}).get(f["key"], "")).lower()]
     if bwc:
         tasks = [t for t in tasks if bwc_status((t.data or {}).get("bwc")) == bwc]
     for bound, keep in ((wl_from, lambda d, b: d >= b), (wl_to, lambda d, b: d <= b)):
@@ -240,12 +254,12 @@ def register_routes(app):
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if current_user.is_authenticated:
-            return redirect(url_for("dashboard"))
+            return redirect(url_for("home"))
         if request.method == "POST":
             user = User.query.filter_by(username=request.form.get("username", "").strip()).first()
             if user and user.active and user.check_password(request.form.get("password", "")):
                 login_user(user, remember=bool(request.form.get("remember")))
-                return redirect(request.args.get("next") if (request.args.get("next") or "").startswith("/") else url_for("dashboard"))
+                return redirect(request.args.get("next") if (request.args.get("next") or "").startswith("/") else url_for("home"))
             flash("Invalid username or password.", "error")
         return render_template("login.html")
 
@@ -273,11 +287,28 @@ def register_routes(app):
                 current_user.set_password(request.form["new"])
                 db.session.commit()
                 flash("Password changed.", "success")
-                return redirect(url_for("dashboard"))
+                return redirect(url_for("home"))
         return render_template("password.html")
 
     # ---- dashboard / tasks
     @app.route("/")
+    @login_required
+    def home():
+        mine = Task.query if current_user.is_lead else Task.query.filter(Task.pic_id == current_user.id)
+        scope = mine.all()
+        soon = sorted((t for t in scope if bwc_status((t.data or {}).get("bwc")) == "Closing within 7 days"),
+                      key=lambda t: t.data.get("bwc"))
+        overdue = [t for t in scope if t.status != "Completed" and bwc_status((t.data or {}).get("bwc")) == "Closed"]
+        activity = (AuditLog.query.join(Task, AuditLog.task_id == Task.id)
+                    .filter(True if current_user.is_lead else Task.pic_id == current_user.id)
+                    .order_by(AuditLog.at.desc()).limit(8).all())
+        latest = mine.order_by(Task.updated_at.desc()).limit(6).all()
+        pics = User.query.filter_by(active=True).order_by(User.full_name).all()
+        lookup = {k: v for k, v in DestinationLookup.as_dict().items()}
+        return render_template("home.html", soon=soon, overdue=overdue, activity=activity, latest=latest,
+                               pics=pics, lookup=lookup, coupa=COUPA_STATUSES)
+
+    @app.route("/tasks")
     @login_required
     def dashboard():
         tasks = visible_tasks()
@@ -288,12 +319,14 @@ def register_routes(app):
                 mine = Task.query.filter_by(pic_id=u.id)
                 summary.append({"user": u, **{s: mine.filter_by(status=s).count() for s in STATUSES[1:]}})
         unassigned = Task.query.filter_by(pic_id=None).count()
+        filtered = any(v for k, v in request.args.items())
         scope = Task.query.all() if current_user.is_lead else Task.query.filter_by(pic_id=current_user.id).all()
         counts = {st: sum(1 for t in scope if t.status == st) for st in STATUSES}
         counts["urgent"] = sum(1 for t in scope if bwc_status((t.data or {}).get("bwc")) in ("Closed", "Closing within 7 days"))
         max_load = max([sum(r[s] for s in STATUSES[1:]) for r in summary] + [1])
         return render_template("dashboard.html", tasks=tasks, pics=pics, summary=summary,
-                               unassigned=unassigned, counts=counts, max_load=max_load)
+                               unassigned=unassigned, counts=counts, max_load=max_load,
+                               filtered=filtered)
 
     @app.route("/tasks/new", methods=["GET", "POST"])
     @login_required
@@ -357,8 +390,9 @@ def register_routes(app):
     @app.route("/allocate", methods=["GET", "POST"])
     @login_required
     def allocate():
-        lead_required()
-        pics = User.query.filter_by(active=True).order_by(User.full_name).all()
+        if not current_user.can_allocate:
+            abort(403)
+        pics = current_user.allocate_targets()
         if request.method == "POST":
             ids = [int(i) for i in request.form.getlist("task_ids")]
             pic_id = request.form.get("pic_id")
@@ -372,7 +406,12 @@ def register_routes(app):
                 flash(str(e), "error")
                 return redirect(url_for("allocate", **request.args))
             pic = db.session.get(User, int(pic_id)) if pic_id else None
-            for t in Task.query.filter(Task.id.in_(ids)).all():
+            if pic and pic not in pics:
+                abort(403)
+            allowed = allocation_scope(Task.query.filter(Task.id.in_(ids))).all()
+            if len(allowed) != len(set(ids)):
+                abort(403)
+            for t in allowed:
                 old_pic = t.pic.display_name if t.pic else ""
                 t.pic_id = pic.id if pic else None
                 t.status = ("Open" if t.status in ("Unassigned", "Completed") or not t.status else t.status) if pic else "Unassigned"
@@ -387,7 +426,7 @@ def register_routes(app):
             db.session.commit()
             flash(f"{len(ids)} task(s) {'allocated to ' + pic.display_name if pic else 'unassigned'}.", "success")
             return redirect(url_for("allocate", **request.args))
-        tasks = visible_tasks()
+        tasks = visible_tasks("allocate")
         return render_template("allocate.html", tasks=tasks, pics=pics)
 
     # ---- import / export

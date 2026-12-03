@@ -61,7 +61,7 @@ def test_full_flow(client):
     client.get("/logout")
 
     login(client, "jane", "password1")
-    assert b"H1" in client.get("/").data
+    assert b"H1" in client.get("/tasks").data
     t = csrf(client, f"/tasks/{tid}")
     client.post(f"/tasks/{tid}", data={"csrf": t, "status": "In Progress", "gbs_inv_date": "10/12/2026",
                                        "amount_billed_to_aws": "1,250.50", "hawb": "HACK",
@@ -100,10 +100,43 @@ def test_reports_and_roles(tmp_path, monkeypatch):
     tl, sp = login("tl"), login("sp")
     assert tl.get("/allocate").status_code == 200
     assert tl.get("/users").status_code == 403
-    assert sp.get("/allocate").status_code == 403
+    assert sp.get("/allocate").status_code == 200  # specialists allocate to associates
+    assert sp.get("/import").status_code == 403
     for c in (tl, sp):
         r = c.get("/reports?run=1&bwc=Open&wl_from=01/01/2020")
         assert r.status_code == 200 and b"Download CSV" in r.data
     r = sp.get("/export?format=csv")
     assert r.status_code == 200 and r.mimetype == "text/csv"
     assert tl.get("/export").mimetype.endswith("spreadsheetml.sheet")
+
+
+def test_specialist_allocates_to_associates(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWS_PROJECT_NO_AUTOAPP", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path/'s.db'}")
+    from app import create_app
+    from models import Task, User, db
+    app = create_app()
+    app.config.update(TESTING=True)
+    with app.app_context():
+        ids = {}
+        for name, role in (("sp", "specialist"), ("as1", "associate"), ("sp2", "specialist")):
+            u = User(username=name, full_name=name.upper(), role=role); u.set_password("password1"); db.session.add(u)
+            db.session.flush(); ids[name] = u.id
+        t_free = Task(data={"stt": "S1"}, status="Unassigned")
+        t_sp2 = Task(data={"stt": "S2"}, status="Open", pic_id=ids["sp2"])
+        db.session.add_all([t_free, t_sp2]); db.session.commit()
+        free_id, sp2_id = t_free.id, t_sp2.id
+
+    c = app.test_client()
+    c.post("/login", data={"username": "sp", "password": "password1"})
+    page = c.get("/allocate").data
+    assert b"S1" in page and b"S2" not in page and b"AS1" in page and b"SP2</option>" not in page
+    csrf = c.get("/allocate").data.split(b'name="csrf" value="')[1].split(b'"')[0].decode()
+    assert c.post("/allocate", data={"csrf": csrf, "task_ids": [free_id], "pic_id": ids["sp2"]}).status_code == 403
+    assert c.post("/allocate", data={"csrf": csrf, "task_ids": [sp2_id], "pic_id": ids["as1"]}).status_code == 403
+    assert c.post("/allocate", data={"csrf": csrf, "task_ids": [free_id], "pic_id": ids["as1"]}).status_code == 302
+    with app.app_context():
+        assert db.session.get(Task, free_id).pic_id == ids["as1"]
+    home = c.get("/")
+    assert home.status_code == 200 and b"Find tasks" in home.data
+    assert b"S1" not in c.get("/tasks?f_stt=S1").data.split(b"<tbody")[1]  # not their own task

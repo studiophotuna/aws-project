@@ -19,7 +19,7 @@
   <div class="table-wrap"><table class="compact roles-table">
     <thead><tr><th></th>{% for k, r in ROLES.items() %}<th>{{ r.label }}</th>{% endfor %}</tr></thead>
     <tbody>
-      {% for label, need in [('Work on own tasks, download own reports', 'any'), ('See all tasks, allocate, create and import tasks, edit Tango columns', 'lead'), ('Manage users and destination lookup, delete tasks', 'manage')] %}
+      {% for label, need in [('Work on own tasks, download own reports', 'any'), ('Allocate tasks to Associates', 'allocate'), ('See all tasks, allocate to anyone, create and import tasks, edit Tango columns', 'lead'), ('Manage users and destination lookup, delete tasks', 'manage')] %}
       <tr><td>{{ label }}</td>{% for k, r in ROLES.items() %}<td>{{ '✓' if need == 'any' or r[need] else '—' }}</td>{% endfor %}</tr>
       {% endfor %}
     </tbody>

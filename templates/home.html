@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Home{% endblock %}
+{% block content %}
+{% set tip %}<span class="tip">Enter date as DD/MM/YYYY, e.g. {{ today_str }}</span>{% endset %}
+{% set dpat %}placeholder="DD/MM/YYYY" pattern="\d{1,2}[\/,.\-]\d{1,2}[\/,.\-]\d{4}" autocomplete="off"{% endset %}
+<form method="get" action="{{ url_for('dashboard') }}" class="finder" novalidate>
+  <section class="card finder-card">
+    <div class="finder-head">
+      <h1>Find tasks</h1>
+      <a href="{{ url_for('reports') }}" class="quiet">{{ icon('report') }} Reports</a>
+    </div>
+    <div class="finder-grid">
+      <label><span class="lab">STT number</span><input name="f_stt" placeholder="Write an STT number"></label>
+      <label><span class="lab">HAWB</span><input name="f_hawb" placeholder="Write a HAWB"></label>
+      <label><span class="lab">Project ID</span><input name="f_project_id" placeholder="Write a project ID"></label>
+      <label><span class="lab">GBS Invoice Number</span><input name="f_gbs_invoice_number" placeholder="Write an invoice number"></label>
+      <label><span class="lab">Destination</span><input name="f_destination_country" placeholder="Write a destination"></label>
+      <label><span class="lab">Status</span><select name="status"><option value="">All statuses</option>{% for s in STATUSES %}<option>{{ s }}</option>{% endfor %}</select></label>
+    </div>
+    <details class="extra">
+      <summary>{{ icon('chev') }} Extra information</summary>
+      <div class="finder-grid">
+        {% if current_user.is_lead %}
+        <label><span class="lab">PIC</span><select name="pic"><option value="">All PICs</option><option value="none">Unassigned</option>{% for u in pics %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></label>
+        {% endif %}
+        <label><span class="lab">BWC</span><select name="bwc"><option value="">Any</option>{% for s in ['Closed', 'Closing within 7 days', 'Open'] %}<option>{{ s }}</option>{% endfor %}</select></label>
+        <label><span class="lab">Coupa Status</span><select name="f_coupa_status"><option value="">Any</option>{% for s in coupa %}<option>{{ s }}</option>{% endfor %}</select></label>
+        <label class="has-tip"><span class="lab">WL Date from</span><input name="wl_from" class="date" {{ dpat }}>{{ tip }}</label>
+        <label class="has-tip"><span class="lab">WL Date to</span><input name="wl_to" class="date" {{ dpat }}>{{ tip }}</label>
+        <label><span class="lab">Any column</span><input name="q" placeholder="Search every column"></label>
+      </div>
+    </details>
+  </section>
+  <div class="finder-actions">
+    <button type="submit" formaction="{{ url_for('reports') }}" name="run" value="1" class="outline">Report from these filters</button>
+    <button type="submit" class="primary">Search tasks</button>
+  </div>
+</form>
+
+<div class="tools">
+  <section class="card tool">
+    <h2>{{ icon('calendar') }} Week calculator</h2>
+    <form id="tool-week" class="tool-form" novalidate>
+      <label class="has-tip"><input name="d" class="date" aria-label="Date" {{ dpat }}>{{ tip }}</label>
+      <button>Show week</button>
+      <p class="tool-out" id="out-week" hidden></p>
+    </form>
+  </section>
+  <section class="card tool">
+    <h2>{{ icon('clock') }} BWC check</h2>
+    <form id="tool-bwc" class="tool-form" novalidate>
+      <label class="has-tip"><input name="d" class="date" aria-label="Billing Window Close Date" {{ dpat }}>{{ tip }}</label>
+      <button>Check window</button>
+      <p class="tool-out" id="out-bwc" hidden></p>
+    </form>
+  </section>
+  <section class="card tool">
+    <h2>{{ icon('pin') }} Destination lookup</h2>
+    <form id="tool-dest" class="tool-form" novalidate>
+      <label><input name="d" aria-label="Destination" placeholder="e.g. Singapore" list="dest-list" autocomplete="off"></label>
+      <datalist id="dest-list">{% for k in lookup %}<option value="{{ k.title() }}">{% endfor %}</datalist>
+      <button>Show region</button>
+      <p class="tool-out" id="out-dest" hidden></p>
+    </form>
+    <script type="application/json" id="lookup-data">{{ lookup|tojson }}</script>
+  </section>
+</div>
+
+<div class="home-grid">
+  <section class="card flush">
+    <div class="list-head"><h2>Recent activity</h2><a href="{{ url_for('dashboard') }}" class="quiet">{{ 'All tasks' if current_user.is_lead else 'My tasks' }} {{ icon('chev') }}</a></div>
+    {% for a in activity %}
+      {% set f = FIELD_BY_KEY.get(a.field) %}
+      <a class="feed" href="{{ url_for('edit_task', task_id=a.task_id) }}">
+        <span class="feed-who"><span class="avatar sm">{{ (a.user.display_name if a.user else '?')[:1]|upper }}</span></span>
+        <span class="feed-body">
+          <b>{{ f.label if f else a.field|capitalize }}</b>
+          <small class="feed-meta">{{ a.user.display_name if a.user else 'System' }} · {{ a.at.strftime('%d/%m/%Y %H:%M') }}</small>
+          <span class="feed-change"><span class="old">{{ (display_value(a.field, a.old_value) if f else a.old_value) or '—' }}</span> → {{ (display_value(a.field, a.new_value) if f else a.new_value) or '—' }}</span>
+        </span>
+        <span class="feed-task">{{ a.task.data.get('stt') or 'Task #' ~ a.task_id }}</span>
+      </a>
+    {% else %}
+      <p class="muted pad">No changes yet. Edits made to tasks appear here.</p>
+    {% endfor %}
+  </section>
+  <div class="home-side">
+    <section class="card">
+      <h2>Upcoming BWC closings</h2>
+      {% if soon or overdue %}
+        <ul class="mini">
+        {% for t in overdue[:5] %}<li><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ t.data.get('stt') or 'Task #' ~ t.id }}</a><span class="bwc closed">{{ display_value('bwc', t.data.get('bwc')) }}</span></li>{% endfor %}
+        {% for t in soon[:6] %}<li><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ t.data.get('stt') or 'Task #' ~ t.id }}</a><span class="bwc soon">{{ display_value('bwc', t.data.get('bwc')) }}</span></li>{% endfor %}
+        </ul>
+        <p class="muted small mini-note">{% if overdue %}<span class="bwc closed">{{ overdue|length }} closed</span> and not completed. {% endif %}{{ soon|length }} closing within 7 days.</p>
+      {% else %}
+        <div class="notice">{{ icon('alert') }}<div><b>There are no closings.</b><small>No billing window closes in the next 7 days.</small></div></div>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>Latest updated tasks</h2>
+      <ul class="mini">
+      {% for t in latest %}
+        <li><time>{{ t.updated_at.strftime('%d/%m') if t.updated_at }}</time><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ t.data.get('stt') or 'Task #' ~ t.id }}</a><span class="status s-{{ t.status|lower|replace(' ', '-') }}">{{ t.status }}</span></li>
+      {% else %}<li class="muted">No tasks yet.</li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

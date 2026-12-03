@@ -8,12 +8,14 @@ db = SQLAlchemy()
 
 # Roles and what each may do. Change permissions here only.
 #   manage: users, destination lookup, delete tasks
-#   lead:   sees every task, allocates, creates/imports tasks, edits Tango columns
+#   lead:     sees every task, allocates to anyone, creates/imports tasks, edits Tango columns
+#   allocate: may use the Allocate page. Without "lead" this is limited to
+#             unassigned tasks and tasks held by Associates, assigned to Associates.
 ROLES = {
-    "admin":      {"label": "Admin",      "manage": True,  "lead": True},
-    "team_lead":  {"label": "Team Lead",  "manage": False, "lead": True},
-    "specialist": {"label": "Specialist", "manage": False, "lead": False},
-    "associate":  {"label": "Associate",  "manage": False, "lead": False},
+    "admin":      {"label": "Admin",      "manage": True,  "lead": True,  "allocate": True},
+    "team_lead":  {"label": "Team Lead",  "manage": False, "lead": True,  "allocate": True},
+    "specialist": {"label": "Specialist", "manage": False, "lead": False, "allocate": True},
+    "associate":  {"label": "Associate",  "manage": False, "lead": False, "allocate": False},
 }
 LEAD_ROLES = {k for k, v in ROLES.items() if v["lead"]}
 
@@ -41,6 +43,17 @@ class User(UserMixin, db.Model):
     def is_lead(self):
         """Admin or Team Lead: all tasks, allocation, import."""
         return self.role in LEAD_ROLES
+
+    @property
+    def can_allocate(self):
+        return ROLES.get(self.role, {}).get("allocate", False)
+
+    def allocate_targets(self):
+        """Users this person may assign tasks to."""
+        q = User.query.filter_by(active=True)
+        if not self.is_lead:
+            q = q.filter_by(role="associate")
+        return q.order_by(User.full_name).all()
 
     @property
     def role_label(self):
@@ -75,6 +88,7 @@ class AuditLog(db.Model):
     new_value = db.Column(db.Text)
 
     user = db.relationship("User")
+    task = db.relationship("Task")
 
 
 class DestinationLookup(db.Model):

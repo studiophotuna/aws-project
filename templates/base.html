@@ -10,41 +10,74 @@
 <body class="{% block body_class %}{% endblock %}">
 {% if current_user.is_authenticated %}
 {% set ep = request.endpoint %}
-<div class="shell">
-  <aside class="side">
-    <a class="side-brand" href="{{ url_for('dashboard') }}">
-      {% if logo_url %}<img src="{{ logo_url }}" alt="" class="side-logo">{% endif %}
-      <span>AWS Project</span>
-    </a>
-    <nav class="side-nav" aria-label="Main">
-      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' or (ep == 'edit_task') }}">{{ icon('tasks') }}<span>{{ 'All tasks' if current_user.is_lead else 'My tasks' }}</span></a>
-      {% if current_user.is_lead %}
-        <a href="{{ url_for('allocate') }}" class="{{ 'on' if ep == 'allocate' }}">{{ icon('allocate') }}<span>Allocate</span></a>
-        <a href="{{ url_for('new_task') }}" class="{{ 'on' if ep == 'new_task' }}">{{ icon('new') }}<span>New task</span></a>
-        <a href="{{ url_for('import_tasks') }}" class="{{ 'on' if ep == 'import_tasks' }}">{{ icon('import') }}<span>Import</span></a>
-      {% endif %}
-      <a href="{{ url_for('reports') }}" class="{{ 'on' if ep == 'reports' }}">{{ icon('report') }}<span>Reports</span></a>
-      {% if current_user.is_admin %}
-        <a href="{{ url_for('lookups') }}" class="{{ 'on' if ep == 'lookups' }}">{{ icon('globe') }}<span>Destination lookup</span></a>
-        <a href="{{ url_for('users') }}" class="{{ 'on' if ep == 'users' }}">{{ icon('users') }}<span>Users</span></a>
-      {% endif %}
-    </nav>
-    <div class="side-user">
-      <div class="avatar" aria-hidden="true">{{ current_user.display_name[:1]|upper }}</div>
-      <div class="who"><b>{{ current_user.display_name }}</b><small>{{ current_user.role_label }}</small></div>
-      <a href="{{ url_for('change_password') }}" title="Change password" aria-label="Change password">{{ icon('key') }}</a>
-      <a href="{{ url_for('logout') }}" title="Log out" aria-label="Log out">{{ icon('logout') }}</a>
-    </div>
-  </aside>
-  <div class="content">
-    <main>
-      {% with msgs = get_flashed_messages(with_categories=true) %}
-        {% for cat, msg in msgs %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
-      {% endwith %}
-      {% block content %}{% endblock %}
-    </main>
+{% macro nav(endpoint, label, ico, on=None) -%}
+  <a href="{{ url_for(endpoint) }}" class="{{ 'on' if (on if on is not none else ep == endpoint) }}" title="{{ label }}" aria-label="{{ label }}">{{ icon(ico) }}<span>{{ label }}</span></a>
+{%- endmacro %}
+<header class="topbar">
+  <button type="button" class="icon-btn" id="navtoggle" aria-label="Open menu" aria-expanded="false" aria-controls="rail">{{ icon('menu') }}</button>
+  <a class="brand" href="{{ url_for('home') }}">
+    {% if logo_url %}<img src="{{ logo_url }}" alt="" class="side-logo">{% endif %}
+    <span>AWS Project</span>
+  </a>
+  <div class="top-right">
+    {% if current_user.is_lead %}<a class="button navy" href="{{ url_for('new_task') }}" aria-label="New task">{{ icon('new') }}<span>New task</span></a>{% endif %}
+    <details class="usermenu">
+      <summary aria-label="Account menu">
+        <span class="hi"><b>Hi, {{ current_user.display_name.split(' ')[0] }}</b><small>{{ current_user.role_label }}</small></span>
+        <span class="avatar" aria-hidden="true">{{ current_user.display_name[:1]|upper }}</span>
+      </summary>
+      <div class="menu">
+        <div class="menu-who"><b>{{ current_user.display_name }}</b><small>{{ current_user.username }} · {{ current_user.role_label }}</small></div>
+        <a href="{{ url_for('change_password') }}">{{ icon('key') }} Change password</a>
+        <a href="{{ url_for('logout') }}">{{ icon('logout') }} Log out</a>
+      </div>
+    </details>
   </div>
+</header>
+<div class="scrim" id="scrim" hidden></div>
+<nav class="rail" id="rail" aria-label="Main">
+  <div class="rail-head">
+    <input type="search" id="findpage" placeholder="Find a page" aria-label="Find a page" autocomplete="off">
+    <button type="button" class="icon-btn" id="navclose" aria-label="Close menu">{{ icon('close') }}</button>
+  </div>
+  <div class="rail-group">
+    {{ nav('home', 'Home', 'home') }}
+  </div>
+  <div class="rail-group">
+    <h3>Tasks</h3>
+    {{ nav('dashboard', 'All tasks' if current_user.is_lead else 'My tasks', 'tasks', ep in ('dashboard', 'edit_task')) }}
+    {% if current_user.can_allocate %}{{ nav('allocate', 'Allocate', 'allocate') }}{% endif %}
+    {% if current_user.is_lead %}
+      {{ nav('new_task', 'New task', 'new') }}
+      {{ nav('import_tasks', 'Import', 'import') }}
+    {% endif %}
+  </div>
+  <div class="rail-group">
+    <h3>Data</h3>
+    {{ nav('reports', 'Reports', 'report') }}
+  </div>
+  {% if current_user.is_admin %}
+  <div class="rail-group">
+    <h3>Admin</h3>
+    {{ nav('lookups', 'Destination lookup', 'globe') }}
+    {{ nav('users', 'Users', 'users') }}
+  </div>
+  {% endif %}
+  <div class="rail-group rail-foot">
+    <h3>General</h3>
+    {{ nav('change_password', 'Change password', 'key') }}
+    {{ nav('logout', 'Log out', 'logout') }}
+  </div>
+</nav>
+<div class="content">
+  <main>
+    {% with msgs = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in msgs %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
 </div>
+<script src="{{ url_for('static', filename='shell.js') }}"></script>
 {% else %}
 <main>
   {% with msgs = get_flashed_messages(with_categories=true) %}

@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Workload allocation</h1>
-    <p class="hint">Filter and tick tasks, choose a PIC and the WL Date, then allocate. The week is calculated from the WL Date.</p>
+    <p class="hint">Filter and tick tasks, choose a PIC and the WL Date, then allocate. The week is calculated from the WL Date.{% if not current_user.is_lead %} As a {{ current_user.role_label }} you can allocate unassigned tasks and tasks held by Associates, to Associates.{% endif %}</p>
   </div>
 </div>
 <form method="post" class="card flush">
