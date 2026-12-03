@@ -73,7 +73,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--primary); fo
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; }
 .stat span { display: block; color: var(--muted); font-size: 13px; }
 .stat b { display: block; font-size: 30px; line-height: 1.2; }
-.stat.s-red b { color: var(--primary); }
+.stat.s-red b { color: var(--orange); }
 .wl { display: grid; gap: 8px; }
 .wlr { display: grid; grid-template-columns: 150px minmax(0, 1fr) 36px; gap: 12px; align-items: center; }
 .wlr a { text-decoration: none; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
