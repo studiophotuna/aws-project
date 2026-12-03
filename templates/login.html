@@ -1,14 +1,33 @@
 {% extends "base.html" %}
 {% block title %}Log in{% endblock %}
+{% block body_class %}auth{% endblock %}
 {% block content %}
-<div class="card narrow">
-  <h1>AWS Project</h1>
-  <p class="muted">Sign in to see your allocated tasks.</p>
-  <form method="post">
-    <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label>Username <input name="username" autofocus required></label>
-    <label>Password <input name="password" type="password" required></label>
-    <button class="primary">Log in</button>
-  </form>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-brand">
+      {% if logo_url %}<img src="{{ logo_url }}" alt="Company logo" class="auth-logo">{% else %}<span class="wordmark">AWS Project</span>{% endif %}
+      <span class="tagline">Billing task allocation</span>
+    </div>
+    <h1>Welcome</h1>
+    <p class="sub">Log in to get started.</p>
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      <input name="username" placeholder="Username" aria-label="Username" autocomplete="username" autofocus required>
+      <div class="pw">
+        <input name="password" id="pw" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required>
+        <button type="button" class="eye" aria-label="Show password" onclick="const p=document.getElementById('pw');p.type=p.type==='password'?'text':'password'">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+      <button class="primary block">Access</button>
+      <div class="auth-row">
+        <label class="check"><input type="checkbox" name="remember" checked> Remember me</label>
+        <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
+      </div>
+    </form>
+    <div class="auth-foot">AWS Project · internal tool</div>
+  </div>
+  <div class="auth-art">{% include "_illustration.html" %}</div>
 </div>
+<footer class="site-foot">© {{ year }} AWS Project</footer>
 {% endblock %}

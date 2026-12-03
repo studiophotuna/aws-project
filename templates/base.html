@@ -6,10 +6,10 @@
   <title>{% block title %}AWS Project{% endblock %} · AWS Project</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
 {% if current_user.is_authenticated %}
 <header class="topbar">
-  <a class="brand" href="{{ url_for('dashboard') }}">AWS Project</a>
+  <a class="brand" href="{{ url_for('dashboard') }}">{% if logo_url %}<img src="{{ logo_url }}" alt="" class="top-logo">{% endif %}AWS Project</a>
   <nav>
     <a href="{{ url_for('dashboard') }}">{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</a>
     {% if current_user.is_admin %}

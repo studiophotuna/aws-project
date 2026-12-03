@@ -175,7 +175,8 @@ def register_routes(app):
         return {"csrf_token": session["csrf"], "GROUPS": GROUPS, "FIELDS": FIELDS,
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
-                "editable_by": editable_by}
+                "editable_by": editable_by, "year": date.today().year,
+                "logo_url": _logo_url(app)}
 
     @app.before_request
     def csrf_protect():
@@ -191,10 +192,14 @@ def register_routes(app):
         if request.method == "POST":
             user = User.query.filter_by(username=request.form.get("username", "").strip()).first()
             if user and user.active and user.check_password(request.form.get("password", "")):
-                login_user(user)
+                login_user(user, remember=bool(request.form.get("remember")))
                 return redirect(request.args.get("next") if (request.args.get("next") or "").startswith("/") else url_for("dashboard"))
             flash("Invalid username or password.", "error")
         return render_template("login.html")
+
+    @app.route("/forgot-password")
+    def forgot_password():
+        return render_template("forgot.html")
 
     @app.route("/logout")
     @login_required
@@ -485,6 +490,14 @@ def register_routes(app):
     @app.errorhandler(403)
     def forbidden(_e):
         return render_template("error.html", message="You do not have access to this page."), 403
+
+
+def _logo_url(app):
+    """Use static/logo.png (or .svg/.jpg) if you drop your company logo there."""
+    for name in ("logo.svg", "logo.png", "logo.jpg"):
+        if os.path.exists(os.path.join(app.static_folder, name)):
+            return url_for("static", filename=name)
+    return None
 
 
 def _cell(field, value):
