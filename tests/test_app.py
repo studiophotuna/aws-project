@@ -42,24 +42,36 @@ def test_full_flow(client):
         task = Task.query.one()
         jane = User.query.filter_by(username="jane").one()
         assert task.data["country_code"] == "SG" and task.data["region"] == "APAC"
-        assert task.data["bwc_date"] == "2027-01-04"   # 05/11/2026 + 60 days
+        assert not task.data.get("bwc_date") and task.data["bwc"] == ""
         tid, jid = task.id, jane.id
     client.post("/allocate", data={"csrf": t, "task_ids": [tid], "pic_id": jid, "wl_date": "03/12/2026"})
     with client.app.app_context():
         task = db.session.get(Task, tid)
         assert task.status == "Open" and task.data["week"] == "49" and task.data["pic"] == "Jane"
+    # Billing Window Close Date comes from a separate file, matched on HAWB
+    bwc_csv = "HAWB,Billing Window Close Date\nH1,31/12/2099\n"
+    r = client.post("/import", data={"csrf": t, "match_on": "hawb",
+                                     "file": (io.BytesIO(bwc_csv.encode()), "bwc.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"1 updated" in r.data
+    with client.app.app_context():
+        task = db.session.get(Task, tid)
+        assert task.data["bwc_date"] == "2099-12-31" and task.data["bwc"] == "Open"
+        assert task.data["hawb"] == "H1" and task.data["project_id"] == "P1"
     client.get("/logout")
 
     login(client, "jane", "password1")
     assert b"H1" in client.get("/").data
     t = csrf(client, f"/tasks/{tid}")
     client.post(f"/tasks/{tid}", data={"csrf": t, "status": "In Progress", "gbs_inv_date": "10/12/2026",
-                                       "amount_billed_to_aws": "1,250.50", "hawb": "HACK"})
+                                       "amount_billed_to_aws": "1,250.50", "hawb": "HACK",
+                                       "coupa_status": "Billed - Approved"})
     with client.app.app_context():
         task = db.session.get(Task, tid)
         assert task.status == "In Progress"
         assert task.data["gbs_inv_date"] == "2026-12-10"
         assert task.data["amount_billed_to_aws"] == "1250.50"
+        assert task.data["coupa_status"] == "Billed - Approved"
         assert task.data["hawb"] == "H1"   # PIC cannot edit Tango columns
     r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "31/02/2026"}, follow_redirects=True)
     assert b"not a valid date" in r.data

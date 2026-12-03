@@ -9,12 +9,13 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 
 | Group | Filled by |
 |---|---|
-| Formulated (BWC, Country Code) | calculated |
+| Formulated (BWC, Country Code) | calculated — BWC = Open / Closing soon (≤7 days) / Closed from the Billing Window Close Date; Country Code from the destination lookup |
 | Manual update PIC | PIC |
 | Workload allocation (PIC, Week, WL Date) | admin (Week calculated) |
 | Manual updated PIC handling per task | PIC (*Updated as of* stamped automatically on save) |
 | External lookup (Coupa Status, AWS Payment Month) | PIC (drop-downs) |
 | Tango source / Tango Retrieval | imported from Tango CSV/Excel, admin can edit |
+| Billing Window Close Date | imported from its separate file (Import → match on HAWB/Project ID to update existing tasks) |
 | Possible formula based on Destination (Region, Country Abbreviation, Country) | calculated from the Destination lookup table |
 | Tango Source cannot be downloaded / Manual input only | PIC |
 
@@ -24,6 +25,17 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 - Change history per task (who changed what, when).
 
 ## Run locally
+
+**Requirement:** Python 3.10 or newer (https://www.python.org/downloads/ — on Windows tick *"Add Python to PATH"* during install).
+
+**Easiest:** download/clone this repo, then double-click **`run_windows.bat`** (Windows) or run **`./run_mac_linux.sh`** (Mac/Linux).
+The first run installs everything; later runs start straight away. The browser opens at http://localhost:5000.
+
+All data is kept in `instance/aws_project.db` in this folder — back up that file to keep your data.
+
+To let colleagues on the same office network use it, they open `http://<your-computer-IP>:5000` (your firewall must allow port 5000).
+
+Manual start, if you prefer:
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -36,7 +48,8 @@ Environment variables: `SECRET_KEY` (set a fixed value in production), `DATABASE
 
 ## Customising
 - **Columns / drop-down values**: `fields.py` (single source of truth for forms, tables, import and export).
-- **Formulas** (Week, Billing Window Close Date, BWC, Country Code, Region/Country): `formulas.py`. The billing-window rule is a placeholder (`BILLING_WINDOW_DAYS = 60` after the latest of Last POD/ATD, ATH, SPC, RIW) until the real rule is confirmed.
+- **Formulas** (Week, BWC, Country Code, Region/Country): `formulas.py`.
+- **Coupa Status values**: `COUPA_STATUSES` in `fields.py`.
 
 ## Tests
 ```bash

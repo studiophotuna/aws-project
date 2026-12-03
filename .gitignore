@@ -6,3 +6,4 @@ instance/
 *.db
 .env
 .pytest_cache/
+.secret_key

@@ -3,13 +3,10 @@
 The exact business rules were not specified yet, so each formula below is a
 clearly-marked assumption that can be changed in one place.
 """
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 DATE_FMT = "%d/%m/%Y"   # how dates are shown and typed (DD/MM/YYYY)
 
-# ASSUMPTION: the billing window closes this many days after the latest
-# milestone date (Last POD/ATD, ATH, SPC, RIW). Change to the real rule.
-BILLING_WINDOW_DAYS = 60
 # ASSUMPTION: a task is flagged "Closing soon" when the window closes within N days.
 BWC_WARNING_DAYS = 7
 
@@ -47,13 +44,8 @@ def apply_formulas(data, destination_lookup, today=None):
     wl = _safe(data.get("wl_date"))
     data["week"] = str(wl.isocalendar()[1]) if wl else ""
 
-    # Billing Window Close Date = latest milestone + BILLING_WINDOW_DAYS
-    milestones = [_safe(data.get(k)) for k in ("last_pod_atd", "last_ath", "last_spc", "last_riw")]
-    milestones = [m for m in milestones if m]
-    bwc_date = max(milestones) + timedelta(days=BILLING_WINDOW_DAYS) if milestones else None
-    data["bwc_date"] = bwc_date.isoformat() if bwc_date else ""
-
-    # BWC = status of the billing window
+    # BWC = status of the billing window, from the imported Billing Window Close Date
+    bwc_date = _safe(data.get("bwc_date"))
     if not bwc_date:
         data["bwc"] = ""
     else:

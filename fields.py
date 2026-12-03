@@ -34,8 +34,8 @@ LEVELS = ["High", "Medium", "Low"]
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
 # Placeholder lists - replace with the real values used by the team.
-COUPA_STATUSES = ["Not submitted", "Submitted", "Pending approval", "Approved",
-                  "Rejected", "Disputed", "Paid"]
+COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Approved",
+                  "Billed - Disputed", "Billed - Abandoned"]
 FILE_TYPES = ["Over", "Standard"]
 MODES = ["Air", "Ocean", "Road", "Courier"]
 
@@ -47,7 +47,7 @@ def F(key, label, group, type="text", options=None, formula=False):
 
 FIELDS = [
     # Formulated
-    F("bwc", "BWC", "formulated", formula=True),
+    F("bwc", "BWC", "formulated", formula=True),        # status from Billing Window Close Date
     # Manual update PIC
     F("priority", "Priority", "manual_pic", "select", LEVELS),
     F("manual_coupa_submission_date", "Manual Coupa Submission date", "manual_pic", "date"),
@@ -94,7 +94,8 @@ FIELDS = [
     F("last_ath", "Last ATH", "tango_retrieval", "date"),
     F("last_spc", "Last SPC", "tango_retrieval", "date"),
     F("last_riw", "Last RIW", "tango_retrieval", "date"),
-    F("bwc_date", "Billing Window Close Date Formula", "tango_retrieval", "date", formula=True),
+    # Extracted from a separate file and imported (match on HAWB / Project ID etc.)
+    F("bwc_date", "Billing Window Close Date Formula", "tango_retrieval", "date"),
     F("cid", "CID", "tango_retrieval"),
     # Possible formula based on Destination
     F("region", "Region", "destination", formula=True),
