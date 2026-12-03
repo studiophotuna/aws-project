@@ -120,8 +120,8 @@ FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
 DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
 
 # Columns shown in the task list tables (keep short).
-LIST_COLUMNS = ["bwc", "priority", "pic", "week", "wl_date", "hawb", "project_id",
-                "destination_country", "billing_status", "coupa_status", "bwc_date"]
+LIST_COLUMNS = ["stt", "bwc", "priority", "pic", "week", "wl_date", "hawb", "project_id",
+                "gbs_invoice_number", "destination_country", "coupa_status", "bwc_date"]
 
 
 def editable_by(field, role):

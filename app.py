@@ -125,6 +125,9 @@ def visible_tasks():
         q = q.filter(Task.pic_id == (None if pic == "none" else int(pic)))
     if status:
         q = q.filter(Task.status == status)
+    ids = request.args.get("ids", "").strip()
+    if ids:  # rows currently shown by the on-screen column filters
+        q = q.filter(Task.id.in_([int(i) for i in ids.split(",") if i.isdigit()]))
     tasks = q.order_by(Task.id.desc()).all()
     if search:
         tasks = [t for t in tasks if any(search in str(v).lower() for v in (t.data or {}).values())]

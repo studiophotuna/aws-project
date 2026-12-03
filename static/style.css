@@ -118,3 +118,9 @@ input:focus+.tip{display:block}
 input.date:not(:placeholder-shown):invalid{border-color:#c62828}
 input.date:not(:placeholder-shown):invalid+.tip{background:#c62828}
 input.date:not(:placeholder-shown):invalid+.tip::before{border-bottom-color:#c62828}
+
+/* Instant column filters */
+.filters .spacer { flex: 1; }
+.frow th { background: #fff; padding: 4px 6px; }
+.frow input, .frow select { width: 100%; min-width: 84px; font-size: 12px; padding: 4px 6px; }
+.frow .on { border-color: var(--primary); background: #eef6fd; }

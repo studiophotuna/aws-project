@@ -1,24 +1,43 @@
+{# Task list with instant column filters (static/filters.js). #}
+{% set SELECT_COLS = ['status', 'bwc', 'priority', 'pic', 'week', 'destination_country', 'coupa_status'] %}
+{% set cols = ['stt', 'status'] + (LIST_COLUMNS | reject('equalto', 'stt') | list) %}
 <div class="table-wrap">
-<table>
-  <thead><tr>
-    {% if selectable %}<th><input type="checkbox" onclick="document.querySelectorAll('input[name=task_ids]').forEach(c => c.checked = this.checked)"></th>{% endif %}
-    <th>#</th><th>Status</th>
-    {% for k in LIST_COLUMNS %}<th>{{ FIELD_BY_KEY[k].label }}</th>{% endfor %}
-  </tr></thead>
-  <tbody>
-  {% for t in tasks %}
+<table class="tasks">
+  <thead>
     <tr>
-      {% if selectable %}<td><input type="checkbox" name="task_ids" value="{{ t.id }}"></td>{% endif %}
-      <td><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ t.id }}</a></td>
-      <td><span class="status s-{{ t.status|lower|replace(' ', '-') }}">{{ t.status }}</span></td>
-      {% for k in LIST_COLUMNS %}
-        {% set v = display_value(k, (t.data or {}).get(k)) %}
-        <td>{% if k == 'bwc' and v %}<span class="bwc {{ 'closed' if v == 'Closed' else ('soon' if v.startswith('Closing') else 'open') }}">{{ v }}</span>{% else %}{{ v }}{% endif %}</td>
+      {% if selectable %}<th><input type="checkbox" class="pick-all" aria-label="Select all shown tasks"></th>{% endif %}
+      {% for k in cols %}<th>{{ 'STT' if k == 'stt' else ('Status' if k == 'status' else FIELD_BY_KEY[k].label) }}</th>{% endfor %}
+    </tr>
+    <tr class="frow">
+      {% if selectable %}<th></th>{% endif %}
+      {% for k in cols %}
+        <th>{% if k in SELECT_COLS %}<select data-cf="{{ k }}" aria-label="Filter {{ k }}"><option value="">All</option></select>
+            {% else %}<input data-cf="{{ k }}" placeholder="Filter" aria-label="Filter {{ k }}">{% endif %}</th>
       {% endfor %}
     </tr>
-  {% else %}
-    <tr><td colspan="{{ LIST_COLUMNS|length + 3 }}" class="muted">No tasks found.</td></tr>
+  </thead>
+  <tbody>
+  {% for t in tasks %}
+    {% set d = t.data or {} %}
+    <tr data-id="{{ t.id }}">
+      {% if selectable %}<td><input type="checkbox" name="task_ids" value="{{ t.id }}"></td>{% endif %}
+      {% for k in cols %}
+        {% if k == 'stt' %}
+          <td data-v="{{ d.get('stt', '') }}"><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ d.get('stt') or 'No STT (#' ~ t.id ~ ')' }}</a></td>
+        {% elif k == 'status' %}
+          <td data-v="{{ t.status }}"><span class="status s-{{ t.status|lower|replace(' ', '-') }}">{{ t.status }}</span></td>
+        {% else %}
+          {% set v = display_value(k, d.get(k)) %}
+          {% if k == 'bwc' %}
+            <td data-v="{{ v.split(' (')[0] if v else '' }}">{% if v %}<span class="bwc {{ 'closed' if v == 'Closed' else ('soon' if v.startswith('Closing') else 'open') }}">{{ v }}</span>{% endif %}</td>
+          {% else %}
+            <td data-v="{{ v }}">{{ v }}</td>
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+    </tr>
   {% endfor %}
+    <tr class="nomatch" {% if tasks %}hidden{% endif %}><td colspan="{{ cols|length + (1 if selectable else 0) }}" class="muted">No tasks match.</td></tr>
   </tbody>
 </table>
 </div>
