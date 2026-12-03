@@ -1,0 +1,24 @@
+<div class="table-wrap">
+<table>
+  <thead><tr>
+    {% if selectable %}<th><input type="checkbox" onclick="document.querySelectorAll('input[name=task_ids]').forEach(c => c.checked = this.checked)"></th>{% endif %}
+    <th>#</th><th>Status</th>
+    {% for k in LIST_COLUMNS %}<th>{{ FIELD_BY_KEY[k].label }}</th>{% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for t in tasks %}
+    <tr>
+      {% if selectable %}<td><input type="checkbox" name="task_ids" value="{{ t.id }}"></td>{% endif %}
+      <td><a href="{{ url_for('edit_task', task_id=t.id) }}">{{ t.id }}</a></td>
+      <td><span class="status s-{{ t.status|lower|replace(' ', '-') }}">{{ t.status }}</span></td>
+      {% for k in LIST_COLUMNS %}
+        {% set v = display_value(k, (t.data or {}).get(k)) %}
+        <td>{% if k == 'bwc' and v %}<span class="bwc {{ 'closed' if v == 'Closed' else ('soon' if v.startswith('Closing') else 'open') }}">{{ v }}</span>{% else %}{{ v }}{% endif %}</td>
+      {% endfor %}
+    </tr>
+  {% else %}
+    <tr><td colspan="{{ LIST_COLUMNS|length + 3 }}" class="muted">No tasks found.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

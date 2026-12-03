@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Destination lookup{% endblock %}
+{% block content %}
+<h1>Destination lookup</h1>
+<p class="muted">Maps the Tango <b>Destination country</b> value to Region, Country Abbreviation and Country.
+  Country Code is taken from the abbreviation. Saving recalculates every task.</p>
+<section class="card">
+  <form method="post" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>Destination (as in Tango) <input name="destination" required placeholder="e.g. SINGAPORE"></label>
+    <label>Region <input name="region" placeholder="e.g. APAC"></label>
+    <label>Country Abbreviation <input name="country_abbreviation" placeholder="e.g. SG"></label>
+    <label>Country <input name="country" placeholder="e.g. Singapore"></label>
+    <button class="primary">Add / update</button>
+  </form>
+</section>
+<table>
+  <thead><tr><th>Destination</th><th>Region</th><th>Abbreviation</th><th>Country</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td>{{ r.destination }}</td><td>{{ r.region }}</td><td>{{ r.country_abbreviation }}</td><td>{{ r.country }}</td>
+      <td><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ r.id }}">
+        <button name="action" value="delete">Delete</button></form></td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No mappings yet.</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

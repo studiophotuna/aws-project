@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Tasks{% endblock %}
+{% block content %}
+<h1>{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</h1>
+
+{% if current_user.is_admin %}
+<section class="card">
+  <h2>Workload</h2>
+  <p class="muted">{{ unassigned }} task(s) waiting for allocation. <a href="{{ url_for('allocate', pic='none') }}">Allocate now</a></p>
+  <table class="compact">
+    <thead><tr><th>PIC</th>{% for s in STATUSES[1:] %}<th>{{ s }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in summary %}
+      <tr><td><a href="{{ url_for('dashboard', pic=row.user.id) }}">{{ row.user.display_name }}</a></td>
+        {% for s in STATUSES[1:] %}<td>{{ row[s] }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% include "_filters.html" %}
+{% with selectable=false %}{% include "_task_table.html" %}{% endwith %}
+{% endblock %}

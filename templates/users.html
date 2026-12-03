@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<section class="card">
+  <h2>Add user</h2>
+  <form method="post" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="create">
+    <label>Username <input name="username" required></label>
+    <label>Full name <input name="full_name"></label>
+    <label>Temporary password <input name="password" type="password" minlength="8" required></label>
+    <label>Role <select name="role"><option value="pic">PIC</option><option value="admin">Admin</option></select></label>
+    <button class="primary">Add</button>
+  </form>
+</section>
+<table>
+  <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Active</th><th>Actions</th></tr></thead>
+  <tbody>{% for u in users %}
+    <tr>
+      <td>{{ u.username }}</td><td>{{ u.full_name }}</td><td>{{ 'Admin' if u.is_admin else 'PIC' }}</td><td>{{ 'Yes' if u.active else 'No' }}</td>
+      <td class="row-actions">
+        {% if u.id != current_user.id %}
+        <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="user_id" value="{{ u.id }}">
+          <button name="action" value="toggle">{{ 'Deactivate' if u.active else 'Activate' }}</button>
+          <button name="action" value="role">Make {{ 'PIC' if u.is_admin else 'Admin' }}</button></form>
+        {% endif %}
+        <form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="user_id" value="{{ u.id }}">
+          <input name="password" type="password" minlength="8" placeholder="New password" required>
+          <button name="action" value="reset">Reset password</button></form>
+      </td>
+    </tr>
+  {% endfor %}</tbody>
+</table>
+{% endblock %}

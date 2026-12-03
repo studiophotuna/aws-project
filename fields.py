@@ -1,0 +1,133 @@
+"""Field definitions for an AWS billing task.
+
+Every column from the tracker is declared here, in the same order as the
+spreadsheet. To add, rename or move a field, edit this file only: the forms,
+tables and Excel export are all generated from it.
+
+Field attributes
+----------------
+key      internal name (used in the database JSON and in CSV import headers)
+label    column header shown to users / in the Excel export
+group    one of the GROUPS keys below (decides who fills it in)
+type     text | date | number | select | textarea
+options  list of choices for "select" fields
+"""
+
+# Who is responsible for each group of columns.
+#   source:  pic      -> the PIC assigned to the task fills it in
+#            admin    -> the allocator/admin fills it in
+#            import   -> loaded from Tango (CSV/Excel upload), admin can edit
+#            formula  -> calculated by the app, read-only
+GROUPS = {
+    "formulated":       {"label": "Formulated",                                   "source": "formula"},
+    "manual_pic":       {"label": "Manual update PIC",                            "source": "pic"},
+    "workload":         {"label": "Workload allocation",                          "source": "admin"},
+    "pic_task":         {"label": "Manual updated PIC handling per task",         "source": "pic"},
+    "external_lookup":  {"label": "External lookup",                              "source": "pic"},
+    "tango_source":     {"label": "Tango source",                                 "source": "import"},
+    "tango_retrieval":  {"label": "Tango Retrieval",                              "source": "import"},
+    "destination":      {"label": "Possible formula based on Destination",        "source": "formula"},
+    "manual_only":      {"label": "Tango Source cannot be downloaded / Manual input only", "source": "pic"},
+}
+
+LEVELS = ["High", "Medium", "Low"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December"]
+# Placeholder lists - replace with the real values used by the team.
+COUPA_STATUSES = ["Not submitted", "Submitted", "Pending approval", "Approved",
+                  "Rejected", "Disputed", "Paid"]
+FILE_TYPES = ["Over", "Standard"]
+MODES = ["Air", "Ocean", "Road", "Courier"]
+
+
+def F(key, label, group, type="text", options=None, formula=False):
+    return {"key": key, "label": label, "group": group, "type": type,
+            "options": options or [], "formula": formula}
+
+
+FIELDS = [
+    # Formulated
+    F("bwc", "BWC", "formulated", formula=True),
+    # Manual update PIC
+    F("priority", "Priority", "manual_pic", "select", LEVELS),
+    F("manual_coupa_submission_date", "Manual Coupa Submission date", "manual_pic", "date"),
+    F("pic_manual_creation_upload", "PIC Manual Creation and Upload", "manual_pic"),
+    # Formulated
+    F("country_code", "Country Code", "formulated", formula=True),
+    # Workload allocation
+    F("pic", "PIC", "workload", formula=True),          # set through the allocation screen
+    F("week", "Week", "workload", formula=True),        # ISO week of WL Date
+    F("wl_date", "WL Date", "workload", "date", formula=True),  # set through allocation
+    # Manual updated PIC handling per task
+    F("gbs_inv_date", "GBS Inv Date", "pic_task", "date"),
+    F("updated_as_of", "Updated as of", "pic_task", "date", formula=True),  # stamped on save
+    F("supplier_voucher", "Supplier Voucher", "pic_task"),
+    F("country_ref", "Country - Ref #", "pic_task"),
+    F("invoice_currency", "Invoice Currency", "pic_task"),
+    F("risk", "RISK", "pic_task", "select", LEVELS),
+    F("billing_status_group", "Billing Status Group", "pic_task"),
+    F("billing_status", "Billing Status", "pic_task"),
+    F("billing_rejection_reason", "Billing Rejection Reason", "pic_task", "textarea"),
+    F("gbs_invoice_number", "GBS Invoice Number", "pic_task"),
+    F("gbs_comment", "GBS Comment", "pic_task", "textarea"),
+    F("country_comments", "Country Comments (SG E-BILL)", "pic_task", "textarea"),
+    F("date_contact_countries", "Date of contact to countries (SG E-BILL)", "pic_task", "date"),
+    # External lookup
+    F("coupa_status", "Coupa Status Drop Down", "external_lookup", "select", COUPA_STATUSES),
+    F("aws_payment_month", "AWS Payment Month", "external_lookup", "select", MONTHS),
+    # Tango source
+    F("fup", "FUP", "tango_source"),
+    F("stt", "STT", "tango_source"),
+    F("hawb", "HAWB", "tango_source"),
+    F("asset_id_cnu", "Asset ID - CNU", "tango_source"),
+    F("xre", "XRE", "tango_source"),
+    F("project_id", "Project ID", "tango_source"),
+    F("pup", "PUP", "tango_source", "date"),
+    F("origin_country", "Origin country", "tango_source"),
+    F("destination_country", "Destination country", "tango_source"),
+    F("lane_id", "Lane ID (CTN)", "tango_source"),
+    F("mode", "Mode", "tango_source", "select", MODES),
+    # Tango Retrieval
+    F("tango_module", "Tango Module", "tango_retrieval"),
+    F("file_type", "File Type (over / Standard)", "tango_retrieval", "select", FILE_TYPES),
+    F("last_pod_atd", "Last POD / ATD (over)", "tango_retrieval", "date"),
+    F("last_ath", "Last ATH", "tango_retrieval", "date"),
+    F("last_spc", "Last SPC", "tango_retrieval", "date"),
+    F("last_riw", "Last RIW", "tango_retrieval", "date"),
+    F("bwc_date", "Billing Window Close Date Formula", "tango_retrieval", "date", formula=True),
+    F("cid", "CID", "tango_retrieval"),
+    # Possible formula based on Destination
+    F("region", "Region", "destination", formula=True),
+    F("country_abbreviation", "Country Abbreviation", "destination", formula=True),
+    F("country", "Country", "destination", formula=True),
+    # Tango Source cannot be downloaded / Manual input only
+    F("country_invoicing_date", "Country Invoicing Date", "manual_only", "date"),
+    F("invoicing_partner_name", "Invoicing Partner Name", "manual_only"),
+    F("invoicing_partner_id", "Invoicing Partner ID", "manual_only"),
+    F("sg_ct_debtor_code", "SG CT Debtor code", "manual_only"),
+    F("sg_ct_debtor_name", "SG CT Debtor Name", "manual_only"),
+    F("document_number", "Document Number (IP number)", "manual_only"),
+    F("reference_document_number", "Reference document number", "manual_only"),
+    F("document_date", "Document Date", "manual_only", "date"),
+    F("posting_month", "Posting Month Drop down", "manual_only", "select", MONTHS),
+    F("posting_year", "Posting Year", "manual_only", "number"),
+    F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number"),
+    F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number"),
+]
+
+FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
+DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
+
+# Columns shown in the task list tables (keep short).
+LIST_COLUMNS = ["bwc", "priority", "pic", "week", "wl_date", "hawb", "project_id",
+                "destination_country", "billing_status", "coupa_status", "bwc_date"]
+
+
+def editable_by(field, role):
+    """Can a user with this role type into this field?"""
+    if field["formula"]:
+        return False
+    source = GROUPS[field["group"]]["source"]
+    if role == "admin":
+        return True
+    return source == "pic"

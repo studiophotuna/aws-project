@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AWS Project{% endblock %} · AWS Project</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% if current_user.is_authenticated %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('dashboard') }}">AWS Project</a>
+  <nav>
+    <a href="{{ url_for('dashboard') }}">{{ 'All tasks' if current_user.is_admin else 'My tasks' }}</a>
+    {% if current_user.is_admin %}
+      <a href="{{ url_for('allocate') }}">Allocate</a>
+      <a href="{{ url_for('new_task') }}">New task</a>
+      <a href="{{ url_for('import_tasks') }}">Import</a>
+      <a href="{{ url_for('lookups') }}">Destination lookup</a>
+      <a href="{{ url_for('users') }}">Users</a>
+    {% endif %}
+  </nav>
+  <div class="me">
+    {{ current_user.display_name }} <span class="badge">{{ 'Admin' if current_user.is_admin else 'PIC' }}</span>
+    <a href="{{ url_for('change_password') }}">Password</a>
+    <a href="{{ url_for('logout') }}">Log out</a>
+  </div>
+</header>
+{% endif %}
+<main>
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in msgs %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Import{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Import tasks (Tango download / tracker)</h1>
+  <p>Upload a <b>CSV</b> or <b>Excel (.xlsx)</b> file. Column headers are matched to the tracker column names
+    (e.g. <i>HAWB</i>, <i>Project ID</i>, <i>Last ATH</i>). Unknown columns are ignored, calculated columns are recalculated.
+    Dates may be written as DD/MM/YYYY. If any row has an error, nothing is imported.</p>
+  <p><a href="{{ url_for('import_template') }}">Download a blank CSV template</a></p>
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>File <input type="file" name="file" accept=".csv,.xlsx,.xlsm" required></label>
+    <label>If a row matches an existing task on
+      <select name="match_on">
+        <option value="">— always create new tasks —</option>
+        {% for k in ['hawb', 'project_id', 'asset_id_cnu', 'supplier_voucher', 'gbs_invoice_number', 'cid'] %}
+          <option value="{{ k }}">{{ FIELD_BY_KEY[k].label }} (update it)</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button class="primary">Import</button>
+  </form>
+</div>
+{% endblock %}

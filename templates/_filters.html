@@ -1,0 +1,20 @@
+<form method="get" class="filters">
+  {% if current_user.is_admin %}
+  <label>PIC
+    <select name="pic">
+      <option value="">All</option>
+      <option value="none" {% if request.args.get('pic') == 'none' %}selected{% endif %}>Unassigned</option>
+      {% for u in pics %}<option value="{{ u.id }}" {% if request.args.get('pic') == u.id|string %}selected{% endif %}>{{ u.display_name }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label>Status
+    <select name="status">
+      <option value="">All</option>
+      {% for s in STATUSES %}<option {% if request.args.get('status') == s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Search <input name="q" value="{{ request.args.get('q', '') }}" placeholder="HAWB, project, invoice…"></label>
+  <button>Filter</button>
+  <a class="button" href="{{ url_for('export', **request.args) }}">Export to Excel</a>
+</form>
