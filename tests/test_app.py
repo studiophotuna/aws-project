@@ -215,3 +215,57 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     assert b"is already used by task" in r.data
     with app.app_context():
         assert Task.query.count() == 3
+
+
+def test_simultaneous_edits_merge_and_conflict(client, tmp_path):
+    app = client.app
+    client = app.test_client()  # two separate browser sessions (no shared request context)
+    client.app = app
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/users")
+    client.post("/users", data={"csrf": t, "action": "create", "username": "sara", "full_name": "Sara",
+                                "password": "password1", "role": "team_lead"})
+    client.post("/tasks/new", data={"csrf": t, "hawb": "H9", "stt": "123456"})
+    with client.app.app_context():
+        tid = Task.query.one().id
+        mode = db.session.execute(db.text("PRAGMA journal_mode")).scalar()
+    assert mode == "wal"  # readers are not blocked while someone saves
+
+    sara = app.test_client()
+    login(sara, "sara", "password1")
+    page_admin = client.get(f"/tasks/{tid}").get_data(as_text=True)
+    seen_admin = re.search(r'name="seen" value="(\d+)"', page_admin).group(1)
+    page_sara = sara.get(f"/tasks/{tid}").get_data(as_text=True)
+    seen_sara = re.search(r'name="seen" value="(\d+)"', page_sara).group(1)
+    ts = re.search(r'name="csrf" value="([^"]+)"', page_sara).group(1)
+
+    # Sara saves first
+    sara.post(f"/tasks/{tid}", data={"csrf": ts, "seen": seen_sara, "hawb": "H9", "gbs_comment": "Sara note",
+                                     "country_comments": ""})
+    # Admin, with the page opened earlier, changes another field: Sara's change is kept
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "seen": seen_admin, "hawb": "H9", "gbs_comment": "",
+                                           "country_comments": "Admin note"}, follow_redirects=True)
+    assert b"Sara also updated this task" in r.data
+    with client.app.app_context():
+        d = db.session.get(Task, tid).data
+        assert d["gbs_comment"] == "Sara note" and d["country_comments"] == "Admin note"
+
+    # Both changed the same field: admin is warned and nothing is overwritten
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "seen": seen_admin, "hawb": "H9",
+                                           "gbs_comment": "Admin version", "country_comments": "Admin note"})
+    assert b"Sara changed this to" in r.data
+    with client.app.app_context():
+        assert db.session.get(Task, tid).data["gbs_comment"] == "Sara note"
+    # The re-shown form carries the new marker, so saving again on purpose replaces it
+    seen_new = re.search(r'name="seen" value="(\d+)"', r.get_data(as_text=True)).group(1)
+    client.post(f"/tasks/{tid}", data={"csrf": t, "seen": seen_new, "hawb": "H9",
+                                       "gbs_comment": "Admin version", "country_comments": "Admin note"})
+    with client.app.app_context():
+        assert db.session.get(Task, tid).data["gbs_comment"] == "Admin version"
+
+
+def test_daily_backup(client):
+    from app import backup_database
+    with client.app.app_context():
+        path = backup_database(client.app)
+    assert path and os.path.exists(path) and os.sep + "backups" + os.sep in path

@@ -10,6 +10,7 @@ if not exist .venv (
   pip install -r requirements.txt
 ) else (
   call .venv\Scripts\activate.bat
+  pip install -q -r requirements.txt
 )
 if not exist .secret_key python -c "import secrets; open('.secret_key','w').write(secrets.token_hex(32))"
 set /p SECRET_KEY=<.secret_key

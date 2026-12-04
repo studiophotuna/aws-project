@@ -4,7 +4,11 @@ import re
 import io
 import os
 import secrets
+import socket
+import sqlite3
 from datetime import date, datetime
+
+from sqlalchemy import event
 
 from flask import (Flask, abort, flash, redirect, render_template, request,
                    send_file, session, url_for)
@@ -30,12 +34,17 @@ def create_app(test_config=None):
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY", secrets.token_hex(32)),
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///aws_project.db"),
+        # Several people at once: wait up to 30 s for another save to finish instead of failing.
+        SQLALCHEMY_ENGINE_OPTIONS={"connect_args": {"timeout": 30}},
         MAX_CONTENT_LENGTH=20 * 1024 * 1024,
     )
     if test_config:
         app.config.update(test_config)
 
     db.init_app(app)
+    with app.app_context():
+        if db.engine.dialect.name == "sqlite":
+            event.listen(db.engine, "connect", _sqlite_pragmas)
     login_manager = LoginManager(app)
     login_manager.login_view = "login"
 
@@ -67,9 +76,59 @@ def create_app(test_config=None):
         if removed:
             print(f"Removed {removed} duplicate task(s) with an STT already used by an earlier task.")
         db.session.commit()
+        backup_database(app)
+
+    @app.before_request
+    def _daily_backup():  # cheap check; makes at most one copy per day while the server runs
+        if app.config.get("_last_backup") != date.today():
+            backup_database(app)
 
     register_routes(app)
     return app
+
+
+def _sqlite_pragmas(dbapi_conn, _record):
+    """WAL lets colleagues keep reading while someone saves; busy_timeout queues writers."""
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")
+    cur.execute("PRAGMA busy_timeout=30000")
+    cur.execute("PRAGMA synchronous=NORMAL")
+    cur.close()
+
+
+BACKUPS_KEPT = 30
+
+
+def backup_database(app):
+    """Copy the SQLite database to a backups/ folder beside it (instance/backups/) once a day (keeps the last 30 days)."""
+    app.config["_last_backup"] = date.today()
+    if db.engine.dialect.name != "sqlite" or app.config.get("TESTING") or not db.engine.url.database \
+            or db.engine.url.database == ":memory:":
+        return None
+    src_path = db.engine.url.database
+    if not os.path.isabs(src_path):
+        src_path = os.path.join(app.instance_path, src_path)
+    if not os.path.exists(src_path):
+        return None
+    folder = os.path.join(os.path.dirname(src_path), "backups")
+    os.makedirs(folder, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(src_path))[0]
+    target = os.path.join(folder, f"{stem}_{date.today():%Y%m%d}.db")
+    if os.path.exists(target):
+        return target
+    try:
+        src, dst = sqlite3.connect(src_path, timeout=30), sqlite3.connect(target)
+        with dst:
+            src.backup(dst)  # consistent copy even while people are saving
+        src.close()
+        dst.close()
+    except sqlite3.Error as e:
+        print(f"Backup failed: {e}")
+        return None
+    old = sorted(f for f in os.listdir(folder) if f.startswith(stem + "_") and f.endswith(".db"))
+    for f in old[:-BACKUPS_KEPT]:
+        os.remove(os.path.join(folder, f))
+    return target
 
 
 # ----------------------------------------------------------------- helpers
@@ -144,8 +203,32 @@ def task_locked(task, user=None):
     return bool(task) and (task.data or {}).get("coupa_status") == LOCK_STATUS and not user.is_lead
 
 
-def set_fields(task, values, user, stamp=True):
-    """Validate & store submitted values. Returns list of error messages."""
+def changes_since(task, seen, user):
+    """Fields someone else saved on this task after `user` opened it (audit id > seen).
+    Returns {field: (value the user saw, name of who changed it)}."""
+    try:
+        seen = int(seen)
+    except (TypeError, ValueError):
+        return {}
+    out = {}
+    for log in AuditLog.query.filter(AuditLog.task_id == task.id, AuditLog.id > seen,
+                                     AuditLog.user_id != user.id).order_by(AuditLog.id):
+        if log.field not in out:  # first change after opening holds the value the user saw
+            out[log.field] = (log.old_value or "", log.user.display_name if log.user else "someone")
+    return out
+
+
+def last_audit_id(task):
+    if not task or not task.id:
+        return 0
+    return db.session.query(db.func.max(AuditLog.id)).filter(AuditLog.task_id == task.id).scalar() or 0
+
+
+def set_fields(task, values, user, stamp=True, others=None, conflicts=None):
+    """Validate & store submitted values. Returns list of error messages.
+    `others` (from changes_since) merges edits made by colleagues while this form was open:
+    fields the user left as they were keep the colleague's value; fields both changed are a conflict."""
+    others = others or {}
     if task_locked(task, user):
         return [LOCK_MESSAGE]
     data = dict(task.data or {})
@@ -189,6 +272,15 @@ def set_fields(task, values, user, stamp=True):
             errors.append(f"{f['label']}: '{raw}' is not one of the allowed values")
             continue
         old = data.get(key, "") or ""
+        if key in others and raw != old:
+            saw, who = others[key]
+            if raw == saw:
+                continue  # untouched here, changed by a colleague: keep their value
+            if conflicts is not None:
+                conflicts.add(key)
+            errors.append(f"{f['label']}: {who} changed this to '{display_value(key, old) or '(blank)'}' "
+                          f"while you were editing. Your value is still in the form; save again to replace theirs.")
+            continue
         if old != raw:
             db.session.add(AuditLog(task_id=task.id, user_id=user.id, field=key,
                                     old_value=old, new_value=raw))
@@ -480,8 +572,12 @@ def register_routes(app):
             if task_locked(task):
                 flash(LOCK_MESSAGE, "error")
                 return redirect(url_for("edit_task", task_id=task.id))
-            errors = set_fields(task, request.form, current_user)
+            others = changes_since(task, request.form.get("seen"), current_user)
+            conflicts = set()
+            errors = set_fields(task, request.form, current_user, others=others, conflicts=conflicts)
             new_status = request.form.get("status")
+            if "status" in others and new_status == others["status"][0]:
+                new_status = task.status  # a colleague changed the status; this form did not
             if new_status in STATUSES[1:] and task.pic_id and new_status != task.status:
                 db.session.add(AuditLog(task_id=task.id, user_id=current_user.id, field="status",
                                         old_value=task.status, new_value=new_status))
@@ -491,14 +587,22 @@ def register_routes(app):
                 for e in errors:
                     flash(e, "error")
                 history = AuditLog.query.filter_by(task_id=task.id).order_by(AuditLog.at.desc()).limit(50).all()
-                return render_template("task.html", task=task, form=request.form, history=history,
-                                       cur_step=step_for_errors(errors))
+                # show colleagues' saved values for fields this person did not change
+                form = {k: v for k, v in request.form.items() if k not in others or k in conflicts}
+                return render_template("task.html", task=task, form=form, history=history,
+                                       cur_step=step_for_errors(errors), seen=last_audit_id(task))
             db.session.commit()
-            flash("Saved.", "success")
+            merged = sorted({FIELD_BY_KEY[k]["label"] if k in FIELD_BY_KEY else k.title() for k in others})
+            if merged:
+                who = ", ".join(sorted({w for _, w in others.values()}))
+                flash(f"Saved. {who} also updated this task while you had it open; their changes to "
+                      f"{', '.join(merged)} were kept.", "success")
+            else:
+                flash("Saved.", "success")
             return redirect(url_for("edit_task", task_id=task.id, step=requested_step()))
         history = AuditLog.query.filter_by(task_id=task.id).order_by(AuditLog.at.desc()).limit(50).all()
         return render_template("task.html", task=task, form=None, history=history,
-                               cur_step=requested_step())
+                               cur_step=requested_step(), seen=last_audit_id(task))
 
     @app.route("/tasks/<int:task_id>/delete", methods=["POST"])
     @login_required
@@ -815,6 +919,40 @@ def _cell(field, value):
 
 app = create_app() if os.environ.get("AWS_PROJECT_NO_AUTOAPP") != "1" else None
 
+def network_addresses(port):
+    """Addresses colleagues on the same network can open."""
+    urls = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))  # picks the office-network interface; nothing is sent
+        urls.append(f"http://{s.getsockname()[0]}:{port}")
+        s.close()
+    except OSError:
+        pass
+    urls.append(f"http://{socket.gethostname()}:{port}")
+    return urls
+
+
+def serve():
+    port = int(os.environ.get("PORT", 5000))
+    host = os.environ.get("HOST", "0.0.0.0")
+    if os.environ.get("FLASK_DEBUG") == "1":
+        return app.run(debug=True, host=host, port=port)
+    print()
+    print(f"  AWS Project is running. On this computer: http://localhost:{port}")
+    if host == "0.0.0.0":
+        print("  Colleagues on the office network open one of:")
+        for url in network_addresses(port):
+            print(f"      {url}")
+    print("  Keep this window open (and this computer awake) while people use it.")
+    print()
+    try:
+        from waitress import serve as waitress_serve
+    except ImportError:
+        print("  (waitress not installed - using the basic server; run: pip install -r requirements.txt)")
+        return app.run(host=host, port=port, threaded=True)
+    waitress_serve(app, host=host, port=port, threads=int(os.environ.get("THREADS", 16)))
+
+
 if __name__ == "__main__":
-    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", host="0.0.0.0",
-            port=int(os.environ.get("PORT", 5000)))
+    serve()

@@ -49,7 +49,26 @@ The first run installs everything; later runs start straight away. The browser o
 
 All data is kept in `instance/aws_project.db` in this folder — back up that file to keep your data.
 
-To let colleagues on the same office network use it, they open `http://<your-computer-IP>:5000` (your firewall must allow port 5000).
+### Share it on the office network (several people at once)
+One computer runs AWS Project; everyone else just uses a browser, nothing to install.
+
+1. On the computer that will host it, start it with `run_windows.bat` (or `./run_mac_linux.sh`).
+   The window lists the address for colleagues, e.g. `http://10.12.34.56:5000` or `http://YOUR-PC-NAME:5000`.
+2. Colleagues on the same network (office LAN or VPN) open that address and log in with their own account
+   (create accounts under **Users**).
+3. If they can't reach it, the host's firewall is blocking port 5000: right-click **`allow_network_windows.bat`**
+   → *Run as administrator* (once). If your company manages the firewall, ask IT to allow inbound TCP port 5000.
+
+Good to know:
+- The host computer must stay **on, awake and connected**, with the AWS Project window open. Set sleep to *Never* while plugged in.
+- Many people can work at the same time: the app uses a multi-user server (Waitress) and the database queues
+  simultaneous saves instead of failing (tested with 12 people saving at once).
+- **Two people editing the same task:** fields only one of them changed are merged automatically; if both changed
+  the same field, the second person sees who changed it and to what, and decides whether to save over it.
+- Keep `instance/aws_project.db` on the host's own disk, **not on a shared network drive** (SQLite can corrupt over network shares).
+- A copy of the database is saved every day to `instance/backups/` (last 30 days kept). To restore, stop the app and
+  copy a backup over `instance/aws_project.db`.
+- If the host's IP address changes after a restart, use the `http://PC-NAME:5000` address, or ask IT for a fixed IP.
 
 **Try it with dummy data:** double-click **`run_demo_windows.bat`** (Windows) or run **`./run_demo_mac_linux.sh`** (Mac/Linux).
 It opens http://localhost:5001 with 30 made-up tasks, 6 users, destination lookups and announcements, kept in a separate `instance/demo.db` — your real data is not touched.
@@ -65,7 +84,7 @@ python app.py
 ```
 Open http://localhost:5000 and log in as `admin` / `ChangeMe123!` — **change this password immediately** (or set `ADMIN_USERNAME` / `ADMIN_PASSWORD` before first run).
 
-Environment variables: `SECRET_KEY` (set a fixed value in production), `DATABASE_URL` (default SQLite file), `PORT`.
+Environment variables: `SECRET_KEY` (set a fixed value in production), `DATABASE_URL` (default SQLite file), `PORT`, `HOST` (default `0.0.0.0` = reachable on the network; `127.0.0.1` = this computer only), `THREADS` (default 16).
 
 ## Customising
 - **Company logo**: save it as `static/logo.svg` or `static/logo.png`. It replaces the "AWS Project" wordmark on the login page and appears in the top bar.

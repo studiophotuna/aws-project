@@ -32,6 +32,7 @@
 
     <form method="post" id="taskform" class="card step-card{{ ' locked' if locked }}" data-step="{{ cur_step }}" novalidate>
       <input type="hidden" name="csrf" value="{{ csrf_token }}">
+      {% if task %}<input type="hidden" name="seen" value="{{ seen or 0 }}">{% endif %}
       <input type="hidden" name="step" value="{{ cur_step }}">
       {% for s in STEPS %}
       <section class="step" {% if loop.index0 != cur_step %}hidden{% endif %}>

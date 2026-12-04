@@ -8,11 +8,12 @@ if not exist .venv (
   pip install -r requirements.txt
 ) else (
   call .venv\Scripts\activate.bat
+  pip install -q -r requirements.txt
 )
 if not exist .secret_key python -c "import secrets; open('.secret_key','w').write(secrets.token_hex(32))"
 set /p SECRET_KEY=<.secret_key
-echo.
-echo AWS Project running at http://localhost:5000  (close this window to stop)
+REM The window below lists the address colleagues on the office network should open.
+REM If they cannot reach it, run allow_network_windows.bat once (as administrator) or ask IT to allow port 5000.
 start "" http://localhost:5000
 python app.py
 pause

@@ -8,6 +8,8 @@ if [ ! -d .venv ]; then
   echo "Setting up for first run..."
   python3 -m venv .venv
   .venv/bin/pip install -r requirements.txt
+else
+  .venv/bin/pip install -q -r requirements.txt
 fi
 [ -f .secret_key ] || .venv/bin/python -c "import secrets; open('.secret_key','w').write(secrets.token_hex(32))"
 export SECRET_KEY="$(cat .secret_key)" DATABASE_URL="sqlite:///demo.db" ADMIN_PASSWORD="demo1234" PORT=5001
