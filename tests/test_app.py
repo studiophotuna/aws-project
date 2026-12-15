@@ -449,3 +449,24 @@ def test_old_excel_formats_protected_and_wrong_files(client):
         r = client.post("/import", data={"csrf": t, "file": (io.BytesIO(fh.read()), "old.xls")},
                         content_type="multipart/form-data", follow_redirects=True)
     assert r.status_code == 200 and b"Could not read file" not in r.data
+
+
+def test_coupa_rows_saved_only_in_pivot_table(client):
+    """'invoice_header_list' saved empty (rows refresh from a connection): rows come from the Summary pivot's saved data."""
+    import sources
+    from unittest import mock
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB205", "stt": "205"})
+    path = os.path.join(FIXTURES, "coupa_pivot.xlsx")
+    with open(path, "rb") as fh:
+        page = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), "Coupa Test.xlsx")},
+                           content_type="multipart/form-data").get_data(as_text=True)
+    assert "SG10299001" in page and "Billed - Approved" in page and "777.5" in page and "from pivot" in page
+    with mock.patch.dict("sys.modules", {"python_calamine": None}), open(path, "rb") as fh:  # openpyxl path too
+        sheets = sources.read_sheets(fh, "c.xlsx")
+    assert sheets.notes == {"invoice_header_list": sources.CONNECTED}
+    assert sheets[-1][1][1][1][:2] == ["SG10299001", "Approved"]
+    only_empty = sources.Sheets(sheets[:2])
+    only_empty.notes = sheets.notes
+    assert "Paste Values into a new workbook" in sources.seen(only_empty)

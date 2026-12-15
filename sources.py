@@ -13,7 +13,10 @@ any order. Change the mappings below when a report's headers change.
 """
 import csv
 import io
+import posixpath
 import re
+import zipfile
+import xml.etree.ElementTree as ET
 from collections import Counter, OrderedDict
 from datetime import date, datetime
 
@@ -144,6 +147,129 @@ PROTECTED = ("the file is protected (a password or a company sensitivity label s
              "Open it in Excel, choose File > Save As, save a copy as .xlsx without the protection or label, and import that copy")
 
 
+class Sheets(list):
+    """[(sheet name, [(row number, cells)])] plus notes about sheets that were empty in the saved file."""
+    notes = None
+
+
+CONNECTED = ("its data comes from a data connection (Coupa / Power Query) that refreshes when Excel opens the file, "
+             "and Excel did not save the rows in the file")
+
+
+def _tag(el):
+    return el.tag.rsplit("}", 1)[-1]
+
+
+def _pivot_value(el):
+    t, v = _tag(el), el.get("v")
+    if t == "n":
+        f = float(v)
+        return int(f) if f.is_integer() else f
+    if t == "d":
+        try:
+            return datetime.fromisoformat(v[:19])
+        except (TypeError, ValueError):
+            return v
+    if t == "b":
+        return v in ("1", "true")
+    if t == "m":
+        return None
+    return v  # s (text) and e (error)
+
+
+def saved_pivot_data(data):
+    """Rows that pivot tables keep inside an .xlsx ('Save source data with file', on by default).
+    When a report sheet is saved empty (rows refreshed from a connection), its pivot still has them."""
+    out = []
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return out
+    names = set(z.namelist())
+    for d in sorted(n for n in names if re.fullmatch(r"xl/pivotCache/pivotCacheDefinition\d+\.xml", n)):
+        root = ET.fromstring(z.read(d))
+        rid = root.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+        src = next((e for e in root.iter() if _tag(e) == "worksheetSource"), None)
+        label = (src.get("sheet") or src.get("name")) if src is not None else None
+        fields = []  # (name, shared items) of fields stored in the records
+        for cf in (e for e in root.iter() if _tag(e) == "cacheField"):
+            if cf.get("databaseField") == "0" or cf.get("formula"):
+                continue
+            shared = next((e for e in cf if _tag(e) == "sharedItems"), None)
+            fields.append((cf.get("name") or "", [_pivot_value(i) for i in shared] if shared is not None else []))
+        rels = posixpath.join("xl/pivotCache/_rels", posixpath.basename(d) + ".rels")
+        target = None
+        if rid and rels in names:
+            for r in ET.fromstring(z.read(rels)):
+                if r.get("Id") == rid:
+                    target = posixpath.normpath(posixpath.join("xl/pivotCache", r.get("Target", "")))
+        if not target or target not in names or not fields:
+            continue
+        rows = [(1, [f for f, _ in fields])]
+        n = 1
+        for _, el in ET.iterparse(z.open(target)):
+            if _tag(el) != "r":
+                continue
+            cells = []
+            for i, c in enumerate(el):
+                if _tag(c) == "x":
+                    items = fields[i][1] if i < len(fields) else []
+                    k = int(c.get("v", -1))
+                    cells.append(items[k] if 0 <= k < len(items) else None)
+                else:
+                    cells.append(_pivot_value(c))
+            el.clear()
+            n += 1
+            if any(c not in (None, "") for c in cells):
+                rows.append((n, cells))
+        out.append((f"{label or 'pivot'} (data saved with the pivot table)", rows))
+    return out
+
+
+def connected_sheets(data):
+    """Names of sheets whose rows come from a data connection (query table), for the 'empty sheet' note."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return set()
+    names = set(z.namelist())
+    if not any(n.startswith("xl/queryTables/") or n == "xl/connections.xml" for n in names):
+        return set()
+    R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    wb = ET.fromstring(z.read("xl/workbook.xml"))
+    wrels = {r.get("Id"): r.get("Target", "") for r in ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))}
+    out = set()
+    for sh in (e for e in wb.iter() if _tag(e) == "sheet"):
+        t = wrels.get(sh.get(R), "")
+        path = posixpath.normpath(t.lstrip("/") if t.startswith("/") else posixpath.join("xl", t))
+        rels = posixpath.join(posixpath.dirname(path), "_rels", posixpath.basename(path) + ".rels")
+        if rels not in names:
+            continue
+        for r in ET.fromstring(z.read(rels)):
+            if r.get("Target", "").endswith(".xml") and "queryTable" in r.get("Type", "") + r.get("Target", ""):
+                out.add(sh.get("name"))
+            elif "/table" in r.get("Type", ""):
+                tp = posixpath.normpath(posixpath.join(posixpath.dirname(path), r.get("Target", "")))
+                if tp in names and _tag(ET.fromstring(z.read(tp))) == "table" and \
+                        ET.fromstring(z.read(tp)).get("tableType") == "queryTable":
+                    out.add(sh.get("name"))
+    return out
+
+
+def with_saved_data(sheets, data, name):
+    """Add pivot-saved rows when a sheet came back empty, and note sheets that are empty because of a connection."""
+    sheets = Sheets(sheets)
+    sheets.notes = {}
+    if name.endswith((".xlsx", ".xlsm")) and any(not rows for _, rows in sheets):
+        try:
+            for sn in connected_sheets(data):
+                sheets.notes[sn] = CONNECTED
+            sheets.extend(saved_pivot_data(data))
+        except (KeyError, ET.ParseError, ValueError, zipfile.BadZipFile):
+            pass
+    return sheets
+
+
 def read_sheets(stream, filename):
     """Every sheet of an Excel file (or the CSV) as [(sheet name, [(row number, cells)])], read once.
     .xlsx/.xlsm/.xls/.xlsb are read with python-calamine (fast); openpyxl is the fallback for .xlsx/.xlsm."""
@@ -164,8 +290,8 @@ def read_sheets(stream, filename):
     if CalamineWorkbook is not None:
         try:
             wb = CalamineWorkbook.from_filelike(io.BytesIO(data))
-            return [(sn, [(n, r) for n, r in enumerate(wb.get_sheet_by_name(sn).to_python(skip_empty_area=False), start=1)
-                          if any(c not in (None, "") for c in r)]) for sn in wb.sheet_names]
+            return with_saved_data([(sn, [(n, r) for n, r in enumerate(wb.get_sheet_by_name(sn).to_python(skip_empty_area=False), start=1)
+                          if any(c not in (None, "") for c in r)]) for sn in wb.sheet_names], data, name)
         except Exception as e:  # noqa: BLE001
             if re.search(r"password|encrypt|protect", str(e), re.I):
                 raise ValueError(PROTECTED) from e
@@ -180,7 +306,7 @@ def read_sheets(stream, filename):
             ws.reset_dimensions()  # some exports store a wrong size (e.g. "A1"); read every row and column anyway
             out.append((ws.title, [(n, r) for n, r in enumerate(ws.iter_rows(values_only=True), start=1)
                                    if any(c not in (None, "") for c in r)]))
-        return out
+        return with_saved_data(out, data, name)
     finally:
         wb.close()
 
@@ -191,7 +317,10 @@ def seen(sheets):
     for name, rows in sheets:
         first = rows[0] if rows else None
         start = " | ".join([cell_text(c) for c in first[1] if cell_text(c)][:6]) if first else ""
-        parts.append(f'"{name}": {len(rows)} row(s)' + (f", row {first[0]} starts: {start or '(empty)'}" if first else ""))
+        note = (getattr(sheets, "notes", None) or {}).get(name)
+        parts.append(f'"{name}": {len(rows)} row(s)' + (f", row {first[0]} starts: {start or '(empty)'}" if first else "")
+                     + (f" ({note}; open it in Excel, let it refresh, copy the sheet and Paste Values into a new"
+                        f" workbook, save that as .xlsx and import it)" if note and not rows else ""))
     return "; ".join(parts) or "no sheets with data"
 
 
