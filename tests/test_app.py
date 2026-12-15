@@ -299,18 +299,19 @@ def test_source_reports_import(client):
         ["", "NOSTT", "", "", "", "", "", "", "", "", ""],                # no STT: left out
     ])
     coupa = _xlsx([
-        ["Invoice #", "Status", "Dispute Reason", "Invoice Date", "Total", "Comments", "Pick Up Date", "Bill of Lading"],
-        ["SG101", "Disputed", "Over 90 days billing window", datetime(2026, 11, 6), 3689.37,
+        ["Invoice #", "Inv Month", "Status", "Dispute Reason", "Invoice Date", "Total", "Comments", "Pick Up Date",
+         "Bill of Lading"],
+        ["SG101", datetime(2026, 10, 15), "Disputed", "Over 90 days billing window", datetime(2026, 11, 6), 3689.37,
          "Inv is out of 90 days billing window", datetime(2026, 7, 29), "SIN001-A-10026602801011011-5"],
-        ["SG101-1", "Approved", None, datetime(2026, 11, 11), 50, None, None, "SIN001"],   # rebill: listed, not applied
-        ["SG202", "Approved", None, datetime(2026, 10, 15), 1488.15, None, datetime(2026, 7, 21), "SYD002"],
-        ["SG999", "Approved", None, datetime(2026, 10, 15), 1, None, None, "UNKNOWN"],     # no task
+        ["SG101-1", "Nov", "Approved", None, datetime(2026, 11, 11), 50, None, None, "SIN001"],  # rebill: listed, not applied
+        ["SG202", "Oct", "Approved", None, datetime(2026, 10, 15), 1488.15, None, datetime(2026, 7, 21), "SYD002"],
+        ["SG999", "Oct", "Approved", None, datetime(2026, 10, 15), 1, None, None, "UNKNOWN"],     # no task
     ])
     billing_ct = _xlsx([
-        ["Country-Ref#", "GBS Comments", "STT", "HAWB/HBL", "PUP", "ATH",
+        ["Country-Doc#", "Country-Ref#", "GBS Comments", "STT", "HAWB/HBL", "PUP", "ATH",
          "Billing Windonw Close Date Forumla", "Document Number", "Posting Month Drop down", "Amount Billed to AWS"],
-        ["AU-1", "from CT", "7001", "SIN001", "SG", "SBI DATE", datetime(2026, 11, 23, 20, 37), 1500169370.0, 9, 999],
-        ["", "", "8888", "OTHER", "", "", None, None, None, None],                          # not in the tool
+        [1500700123, "AU-1", "from CT", "7001", "SIN001", "SG", "SBI DATE", datetime(2026, 11, 23, 20, 37), 1500169370.0, 9, 999],
+        ["", "", "", "8888", "OTHER", "", "", None, None, None, None],                          # not in the tool
     ], blank_first_row=True)
     r = client.post("/import/sources", data={"csrf": t, "tango": (tango, "tango.xlsx"), "coupa": (coupa, "coupa.xlsx"),
                                              "billing_ct": (billing_ct, "ct.xlsx")}, content_type="multipart/form-data")
@@ -331,7 +332,10 @@ def test_source_reports_import(client):
         assert a["gbs_invoice_number"] == "SG101" and a["coupa_status"] == "Billed - Disputed"
         assert a["billing_rejection_reason"] == "Over 90 days billing window" and a["gbs_inv_date"] == "2026-11-06"
         assert a["amount_billed_to_aws"] == "3689.37" and a["pup"] == "2026-07-29"
-        assert a["gbs_comment"] == "Inv is out of 90 days billing window"   # Coupa came first, CT did not overwrite
+        assert a["coupa_comments"] == "Inv is out of 90 days billing window"  # Coupa Comments column
+        assert a["gbs_comment"] == "from CT"                                  # GBS Comment is not Coupa's: CT filled it
+        assert a["aws_payment_month"] == "10" and b["aws_payment_month"] == "10"   # Inv Month: Oct -> 10
+        assert a["supplier_voucher"] == "1500700123"                          # Billing CT (SBI) Country-Doc#
         assert b["gbs_invoice_number"] == "SG202" and b["coupa_status"] == "Billed - Approved"
         # Billing CT fills blanks only; placeholders and the shifted PUP column are ignored
         assert a["country_ref"] == "AU-1" and a["bwc_date"] == "2026-11-23" and a["document_number"] == "1500169370"

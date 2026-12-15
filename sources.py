@@ -13,6 +13,7 @@ any order. Change the mappings below when a report's headers change.
 """
 import csv
 import io
+import re
 from collections import Counter, OrderedDict
 from datetime import date, datetime
 
@@ -56,15 +57,17 @@ COUPA_UPDATE = {
     "status": "coupa_status",
     "dispute reason": "billing_rejection_reason",
     "invoice date": "gbs_inv_date",
+    "inv month": "aws_payment_month",      # written as the month number: Oct -> 10
     "total": "amount_billed_to_aws",
+    "comments": "coupa_comments",           # own column at the end of the tracker
 }
 # Coupa columns that only fill an empty column (people may have typed their own)
 COUPA_FILL = {
-    "comments": "gbs_comment",
     "pick up date": "pup",
 }
 
 BILLING_CT_FILL = {
+    "country-doc#": "supplier_voucher",
     "country-ref#": "country_ref", "invoice currency": "invoice_currency",
     "billing status group drop down": "billing_status_group", "billing status detail drop down": "billing_status",
     "billing rejection reason": "billing_rejection_reason", "gbs invoice number": "gbs_invoice_number",
@@ -81,7 +84,7 @@ BILLING_CT_FILL = {
 }
 # Not read from Billing CT for now: its columns "Inv. TANGO Partner ID" to "Mode" are shifted by one
 # (e.g. "PUP" holds the origin), and Region / Country come from the Destination lookup in the tool.
-BILLING_CT_SKIPPED = ["Country-Doc#", "Inv. TANGO Partner ID", "Asset ID (CNU)", "XRE", "Project ID", "PUP",
+BILLING_CT_SKIPPED = ["Inv. TANGO Partner ID", "Asset ID (CNU)", "XRE", "Project ID", "PUP",
                       "Origin Country", "Destination Country", "Lane ID (CTN)", "Mode", "Region",
                       "Country Abbreviation", "Country", "SG CT Invoicing Date"]
 
@@ -104,6 +107,28 @@ def coupa_status(value, options):
         if norm(o) in (norm(v), norm("Billed - " + v)):
             return o
     return v  # unknown: set_fields reports it and leaves the column as it was
+
+
+MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def month_number(value):
+    """Coupa Inv Month -> month number as text: a date (11/10/2026), 'Oct', 'October', '10' or '2026-10' -> '10'."""
+    if isinstance(value, (datetime, date)):
+        return str(value.month)
+    v = cell_text(value).lower()
+    if not v:
+        return ""
+    if v[:3] in MONTH_NAMES and v[:3].isalpha():
+        return str(MONTH_NAMES.index(v[:3]) + 1)
+    if v.isdigit() and 1 <= int(v) <= 12:
+        return str(int(v))
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{4})|\d{1,2}[-/.](\d{1,2})[-/.]\d{4}|20\d\d(\d\d)", v)
+    if m:
+        n = int(next(g for g in (m.group(2), m.group(3), m.group(5), m.group(6)) if g))
+        if 1 <= n <= 12:
+            return str(n)
+    return v  # not understood: the import lists it as a skipped value
 
 
 def read_rows(stream, filename, needs):
@@ -254,6 +279,8 @@ def run_import(files, user, helpers):
             update = mapped(row, COUPA_UPDATE)
             if "coupa_status" in update:
                 update["coupa_status"] = coupa_status(update["coupa_status"], options)
+            if "aws_payment_month" in update:
+                update["aws_payment_month"] = month_number(row.get("inv month"))
             values = {**fill_blanks(task, mapped(row, COUPA_FILL)), **update}
             count(rep, save(task, values, rep, n))
             index(task)

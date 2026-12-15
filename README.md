@@ -30,9 +30,12 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 - Dates are entered and shown as **DD/MM/YYYY**.
 - **Import source reports** (Import page) with a preview before anything is saved:
   1. **Tango landing page** (main) creates one task per STT; an STT already in the tool only gets its empty Tango columns filled.
-  2. **Coupa report** (main) updates Coupa Status, GBS Invoice Number, Billing Rejection Reason, GBS Inv Date and Amount Billed to AWS,
-     matched on GBS Invoice Number or on the HAWB at the start of "Bill of Lading"; it fills GBS Comment and PUP only if empty.
-  3. **Billing CT report** (optional) only fills columns that are still empty, matched on STT or HAWB. Its shifted columns
+  2. **Coupa report** (main) updates Coupa Status, GBS Invoice Number, Billing Rejection Reason, GBS Inv Date,
+     AWS Payment Month (from "Inv Month", as the month number: Oct = 10), Amount Billed to AWS (from "Total") and
+     **Coupa Comments** (from "Comments"; a column added after the tracker columns). Matched on GBS Invoice Number or on
+     the HAWB at the start of "Bill of Lading"; it fills PUP (from "Pick Up Date") only if empty.
+  3. **Billing CT (SBI) report** (optional) only fills columns that are still empty, matched on STT or HAWB
+     ("Country-Doc#" fills Supplier Voucher). Its shifted columns
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
   Upload any one, two or all three. The column mappings are at the top of `sources.py`.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.

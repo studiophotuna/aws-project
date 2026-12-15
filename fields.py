@@ -76,8 +76,8 @@ FIELDS = [
     F("date_contact_countries", "Date of contact to countries (SG E-BILL)", "pic_task", "date"),
     # External lookup
     F("coupa_status", "Coupa Status Drop Down", "external_lookup", "select", COUPA_STATUSES),
-    F("aws_payment_month", "AWS Payment Month", "external_lookup", pattern=r"20\d\d(0[1-9]|1[0-2])",
-      hint="Year and month as YYYYMM, e.g. 202611"),
+    F("aws_payment_month", "AWS Payment Month", "external_lookup", pattern=r"[1-9]|1[0-2]|20\d\d(0[1-9]|1[0-2])",
+      hint="Month number, e.g. 10 for October (from Coupa Inv Month); YYYYMM such as 202611 is also accepted"),
     # Tango source
     F("fup", "FUP", "tango_source"),
     F("stt", "STT", "tango_source"),
@@ -117,6 +117,8 @@ FIELDS = [
     F("posting_year", "Posting Year", "manual_only", "number"),
     F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number"),
     F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number"),
+    # Added after the tracker columns: Coupa report "Comments" (shown on the form with Coupa Status)
+    F("coupa_comments", "Coupa Comments", "external_lookup", "textarea"),
 ]
 
 FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
@@ -150,6 +152,7 @@ SHEET_WIDTHS = {  # column letter -> width, copied from the sample
     "X": 12.0, "Y": 15.1, "Z": 12.0, "AA": 11.0, "AB": 5.4, "AC": 10.1, "AD": 9.1, "AE": 9.3, "AG": 40.3,
     "AH": 7.1, "AI": 9.3, "AJ": 9.4, "AK": 9.1, "AM": 9.0, "AO": 10.1, "AP": 14.7, "AQ": 8.3, "AR": 9.0,
     "AT": 9.1, "AU": 9.0, "AW": 8.0, "AY": 11.0, "BA": 9.1, "BB": 8.7, "BD": 8.6,
+    "BF": 40.0,  # Coupa Comments (added column)
 }
 
 
@@ -186,7 +189,7 @@ _STEP_DEFS = [
     ("Task details", "Priority and Coupa submission. BWC, PIC and week are filled in automatically.",
      ["formulated", "manual_pic", "workload"]),
     ("GBS billing", "Invoice and billing status handled by the PIC.", ["pic_task"]),
-    ("Coupa & payment", "Coupa status and AWS payment month.", ["external_lookup"]),
+    ("Coupa & payment", "Coupa status, AWS payment month and Coupa comments.", ["external_lookup"]),
     ("Shipment (Tango)", "Shipment data loaded from Tango, for reference.",
      ["tango_source", "tango_retrieval", "destination"]),
     ("Country invoicing", "Details that cannot be downloaded from Tango.", ["manual_only"]),
