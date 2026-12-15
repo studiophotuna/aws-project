@@ -269,3 +269,85 @@ def test_daily_backup(client):
     with client.app.app_context():
         path = backup_database(client.app)
     assert path and os.path.exists(path) and os.sep + "backups" + os.sep in path
+
+
+def _xlsx(rows, blank_first_row=False):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    if blank_first_row:
+        ws.append([None])
+    for r in rows:
+        ws.append(r)
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return out
+
+
+def test_source_reports_import(client):
+    """Tango creates tasks, Coupa updates them (matched by HAWB / invoice), Billing CT only fills blanks."""
+    from datetime import datetime
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    tango = _xlsx([
+        ["STT", "HAWB", "Asset ID - CNU", "Project ID", "Origin country", "Destination country", "Lane ID (CTN)",
+         "Mode", "Tango Module", "File Type\n(over / Standard)", "CID"],
+        ["7001", "SIN001", "2316", "WWAWS1", "SIN", "CGK", "R-1", "Air", "Export", "Consol House", "SGSIN"],
+        ["7002", "SYD002", "1704", "WWAWS1", "SYD", "SYD", "R-2", "Air", "Export", "Standard", "SGSIN"],
+        ["7002", "SYD999", "", "", "", "", "", "", "", "", ""],          # repeated STT: left out
+        ["", "NOSTT", "", "", "", "", "", "", "", "", ""],                # no STT: left out
+    ])
+    coupa = _xlsx([
+        ["Invoice #", "Status", "Dispute Reason", "Invoice Date", "Total", "Comments", "Pick Up Date", "Bill of Lading"],
+        ["SG101", "Disputed", "Over 90 days billing window", datetime(2026, 11, 6), 3689.37,
+         "Inv is out of 90 days billing window", datetime(2026, 7, 29), "SIN001-A-10026602801011011-5"],
+        ["SG101-1", "Approved", None, datetime(2026, 11, 11), 50, None, None, "SIN001"],   # rebill: listed, not applied
+        ["SG202", "Approved", None, datetime(2026, 10, 15), 1488.15, None, datetime(2026, 7, 21), "SYD002"],
+        ["SG999", "Approved", None, datetime(2026, 10, 15), 1, None, None, "UNKNOWN"],     # no task
+    ])
+    billing_ct = _xlsx([
+        ["Country-Ref#", "GBS Comments", "STT", "HAWB/HBL", "PUP", "ATH",
+         "Billing Windonw Close Date Forumla", "Document Number", "Posting Month Drop down", "Amount Billed to AWS"],
+        ["AU-1", "from CT", "7001", "SIN001", "SG", "SBI DATE", datetime(2026, 11, 23, 20, 37), 1500169370.0, 9, 999],
+        ["", "", "8888", "OTHER", "", "", None, None, None, None],                          # not in the tool
+    ], blank_first_row=True)
+    r = client.post("/import/sources", data={"csrf": t, "tango": (tango, "tango.xlsx"), "coupa": (coupa, "coupa.xlsx"),
+                                             "billing_ct": (billing_ct, "ct.xlsx")}, content_type="multipart/form-data")
+    page = r.get_data(as_text=True)
+    assert "Import preview" in page and "Consol House" in page
+    assert "already has invoice SG101" in page and "UNKNOWN" in page and "SBI DATE" in page
+    with client.app.app_context():
+        assert Task.query.count() == 0  # preview saves nothing
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    r = client.post("/import/sources/apply", data={"csrf": t, "token": token}, follow_redirects=True)
+    assert b"Tango landing page: 2 new task(s)" in r.data
+    with client.app.app_context():
+        a = Task.query.filter(Task.data["stt"].as_string() == "7001").one().data
+        b = Task.query.filter(Task.data["stt"].as_string() == "7002").one().data
+        assert Task.query.count() == 2
+        assert a["file_type"] == "Consol House" and a["hawb"] == "SIN001"
+        # Coupa
+        assert a["gbs_invoice_number"] == "SG101" and a["coupa_status"] == "Billed - Disputed"
+        assert a["billing_rejection_reason"] == "Over 90 days billing window" and a["gbs_inv_date"] == "2026-11-06"
+        assert a["amount_billed_to_aws"] == "3689.37" and a["pup"] == "2026-07-29"
+        assert a["gbs_comment"] == "Inv is out of 90 days billing window"   # Coupa came first, CT did not overwrite
+        assert b["gbs_invoice_number"] == "SG202" and b["coupa_status"] == "Billed - Approved"
+        # Billing CT fills blanks only; placeholders and the shifted PUP column are ignored
+        assert a["country_ref"] == "AU-1" and a["bwc_date"] == "2026-11-23" and a["document_number"] == "1500169370"
+        assert a["posting_month"] == "9" and a["amount_billed_to_aws"] == "3689.37" and not a.get("last_ath")
+
+    # Later: a new Coupa report on its own updates the status (matched by invoice number now)
+    coupa2 = _xlsx([["Invoice #", "Status", "Bill of Lading"], ["SG101", "Approved", "whatever"]])
+    page = client.post("/import/sources", data={"csrf": t, "coupa": (coupa2, "c2.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Billed - Disputed" in page and "Billed - Approved" in page   # shown as Now / After import
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    with client.app.app_context():
+        assert Task.query.filter(Task.data["stt"].as_string() == "7001").one().data["coupa_status"] == "Billed - Approved"
+
+    # Wrong file in a box: clear message, nothing saved
+    r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["STT", "HAWB"], ["1", "2"]]), "x.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"right file for this box" in r.data

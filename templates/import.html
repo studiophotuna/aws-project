@@ -1,17 +1,68 @@
 {% extends "base.html" %}
 {% block title %}Import{% endblock %}
 {% block content %}
-<div class="card">
-  <h1>Import tasks (Tango download / tracker)</h1>
-  <p>Upload a <b>CSV</b> or <b>Excel (.xlsx)</b> file. Column headers are matched to the tracker column names
-    (e.g. <i>HAWB</i>, <i>Project ID</i>, <i>Last ATH</i>). Unknown columns are ignored, calculated columns are recalculated.
-    Dates may be written as DD/MM/YYYY. If any row has an error, nothing is imported.</p>
-  <p><b>STT is the identifier.</b> A row whose STT is already in the tool, or appears earlier in the same file, is a duplicate: it is left out and the first entered task is kept.</p>
-  <p><a href="{{ url_for('import_template') }}">Download a blank Excel template (tracker layout)</a></p>
-  <form method="post" enctype="multipart/form-data">
+<div class="page-head">
+  <div>
+    <h1>Import</h1>
+    <p class="hint">Upload the source reports. You get a preview first, and nothing is saved until you click <b>Apply</b>.</p>
+  </div>
+</div>
+
+<section class="card">
+  <h2>Source reports</h2>
+  <form method="post" action="{{ url_for('import_sources') }}" enctype="multipart/form-data" class="source-form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label>File <input type="file" name="file" accept=".csv,.xlsx,.xlsm" required></label>
-    <label>If a row matches an existing task on
+    {% for kind, src in sources.items() %}
+    <label class="source-slot">
+      <span class="source-name">{{ loop.index }}. {{ src.label }}{% if kind == 'billing_ct' %} <span class="tag">optional</span>{% endif %}</span>
+      <span class="hint">{{ src.role }}</span>
+      <input type="file" name="{{ kind }}" accept=".xlsx,.xlsm,.csv">
+    </label>
+    {% endfor %}
+    <p class="hint">Upload one, two or all three. They are read in this order: Tango creates tasks, Coupa updates them,
+      then Billing CT fills what is still empty. You can also upload Coupa or Billing CT on its own later to update existing tasks.</p>
+    <div class="report-actions"><button class="primary">Preview import</button></div>
+  </form>
+
+  <details class="source-rules">
+    <summary>How each file is matched and which columns it fills</summary>
+    <h3>1. Tango landing page</h3>
+    <ul>
+      <li><b>STT is the identifier.</b> A new STT creates an unassigned task (ready to allocate).</li>
+      <li>An STT already in the tool keeps the first entered task; only its empty Tango columns are filled.</li>
+      <li>Rows without an STT, or repeating an STT earlier in the file, are left out.</li>
+      <li>Columns used: STT, HAWB, Asset ID - CNU, Project ID, Origin country, Destination country, Lane ID (CTN), Mode,
+        Tango Module, File Type, CID (and XRE, PUP, FUP if the file has them).</li>
+    </ul>
+    <h3>2. Coupa report</h3>
+    <ul>
+      <li>Matched on <b>GBS Invoice Number</b> (Coupa "Invoice #"), otherwise on <b>HAWB</b>
+        (the start of Coupa "Bill of Lading", before the first "-").</li>
+      <li>Updated every time: {% for h, k in coupa_update.items() %}{{ h|title }} &rarr; {{ FIELD_BY_KEY[k].label }}{{ ', ' if not loop.last }}{% endfor %}.
+        Coupa "Approved" becomes "Billed - Approved", and so on.</li>
+      <li>Filled only if empty: {% for h, k in coupa_fill.items() %}{{ h|title }} &rarr; {{ FIELD_BY_KEY[k].label }}{{ ', ' if not loop.last }}{% endfor %}.</li>
+      <li>A Coupa invoice for a HAWB whose task already has a different invoice number (rebill, accessorial) is listed, not applied.</li>
+      <li>Coupa rows that match no task are listed in the preview; Coupa never creates tasks.</li>
+    </ul>
+    <h3>3. Billing CT report (optional)</h3>
+    <ul>
+      <li>Matched on STT, otherwise HAWB/HBL. <b>Only fills columns that are still empty</b>; never overwrites, never creates tasks.</li>
+      <li>Placeholders such as "SBI DATE" in date columns are skipped and counted in the preview.</li>
+      <li>Not read for now: {{ ct_skipped|join(', ') }}. In the current report the columns from "Inv. TANGO Partner ID"
+        to "Mode" are shifted by one, and Region / Country come from the Destination lookup.</li>
+    </ul>
+  </details>
+</section>
+
+<section class="card">
+  <h2>Tracker file</h2>
+  <p class="hint">For a file already in the tracker layout (for example an old tracker or our Excel download).
+    Headers are matched to the tracker column names. If any row has an error, nothing is imported.
+    <a href="{{ url_for('import_template') }}">Blank Excel template</a></p>
+  <form method="post" enctype="multipart/form-data" class="source-form">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label class="source-slot"><span class="source-name">File</span><input type="file" name="file" accept=".csv,.xlsx,.xlsm" required></label>
+    <label class="source-slot"><span class="source-name">If a row matches an existing task on</span>
       <select name="match_on">
         <option value="">— always create new tasks —</option>
         {% for k in ['hawb', 'project_id', 'asset_id_cnu', 'supplier_voucher', 'gbs_invoice_number', 'cid'] %}
@@ -19,7 +70,7 @@
         {% endfor %}
       </select>
     </label>
-    <button class="primary">Import</button>
+    <div class="report-actions"><button>Import tracker file</button></div>
   </form>
-</div>
+</section>
 {% endblock %}

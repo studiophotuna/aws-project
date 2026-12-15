@@ -48,6 +48,7 @@
             {% elif f.type == 'select' %}
               <select name="{{ f.key }}"><option value=""></option>
                 {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+                {% if value and value not in f.options %}<option selected>{{ value }}</option>{% endif %}
               </select>
             {% elif f.type == 'textarea' %}
               <textarea name="{{ f.key }}" rows="2">{{ value }}</textarea>

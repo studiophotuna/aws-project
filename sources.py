@@ -1,0 +1,294 @@
+"""Import from the team's source files: Tango landing page, Coupa report and Billing CT report.
+
+Order of work for one upload (each file is optional, at least one is needed):
+  1. Tango landing page (main)  - one task per STT. New STT -> new task; STT already in the tool ->
+                                  only its empty Tango columns are filled (the first entered task is kept).
+  2. Coupa report (main)        - billing outcome. Matched to a task by GBS Invoice Number, or by HAWB
+                                  (Bill of Lading starts with the HAWB). Coupa columns are updated.
+  3. Billing CT report (extra)  - only fills columns that are still empty. Matched by STT, then HAWB.
+                                  Never creates tasks and never overwrites.
+
+Column headers are matched by name (case, spaces and line breaks ignored), so the columns may be in
+any order. Change the mappings below when a report's headers change.
+"""
+import csv
+import io
+from collections import Counter, OrderedDict
+from datetime import date, datetime
+
+from openpyxl import load_workbook
+
+
+def norm(s):
+    return " ".join(str(s or "").replace("\n", " ").split()).lower()
+
+
+def key_of(v):
+    """Value used for matching (STT, HAWB, invoice numbers): trimmed, upper case."""
+    return cell_text(v).upper()
+
+
+def cell_text(v):
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        v = v.date()
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v).strip()
+
+
+# ---- header -> tool column (header text as in each report, normalised with norm())
+
+TANGO_MAP = {
+    "stt": "stt", "hawb": "hawb", "asset id - cnu": "asset_id_cnu", "asset id (cnu)": "asset_id_cnu",
+    "project id": "project_id", "origin country": "origin_country", "destination country": "destination_country",
+    "lane id (ctn)": "lane_id", "lane id": "lane_id", "mode": "mode", "tango module": "tango_module",
+    "file type (over / standard)": "file_type", "file type": "file_type", "cid": "cid",
+    "xre": "xre", "pup": "pup", "fup": "fup",
+}
+
+# Coupa columns that the Coupa report owns (updated on every upload)
+COUPA_UPDATE = {
+    "invoice #": "gbs_invoice_number",
+    "status": "coupa_status",
+    "dispute reason": "billing_rejection_reason",
+    "invoice date": "gbs_inv_date",
+    "total": "amount_billed_to_aws",
+}
+# Coupa columns that only fill an empty column (people may have typed their own)
+COUPA_FILL = {
+    "comments": "gbs_comment",
+    "pick up date": "pup",
+}
+
+BILLING_CT_FILL = {
+    "country-ref#": "country_ref", "invoice currency": "invoice_currency",
+    "billing status group drop down": "billing_status_group", "billing status detail drop down": "billing_status",
+    "billing rejection reason": "billing_rejection_reason", "gbs invoice number": "gbs_invoice_number",
+    "gbs comments": "gbs_comment", "coupa status drop down": "coupa_status", "fup": "fup",
+    "stt": "stt", "hawb/hbl": "hawb",
+    "last pod": "last_pod_atd", "ath": "last_ath", "spc": "last_spc", "riw": "last_riw",
+    "billing windonw close date forumla": "bwc_date", "billing window close date formula": "bwc_date",
+    "cid": "cid", "country invoicing date": "country_invoicing_date",
+    "invoicing partner name": "invoicing_partner_name", "invoicing partner id": "invoicing_partner_id",
+    "sg ct debtor code": "sg_ct_debtor_code", "sg ct debtor name": "sg_ct_debtor_name",
+    "document number": "document_number", "document date": "document_date",
+    "posting month drop down": "posting_month", "posting year": "posting_year",
+    "amount billed by country": "amount_billed_by_country", "amount billed to aws": "amount_billed_to_aws",
+}
+# Not read from Billing CT for now: its columns "Inv. TANGO Partner ID" to "Mode" are shifted by one
+# (e.g. "PUP" holds the origin), and Region / Country come from the Destination lookup in the tool.
+BILLING_CT_SKIPPED = ["Country-Doc#", "Inv. TANGO Partner ID", "Asset ID (CNU)", "XRE", "Project ID", "PUP",
+                      "Origin Country", "Destination Country", "Lane ID (CTN)", "Mode", "Region",
+                      "Country Abbreviation", "Country", "SG CT Invoicing Date"]
+
+SOURCES = OrderedDict([
+    ("tango", {"label": "Tango landing page", "role": "Main source: creates the tasks",
+               "needs": ["stt", "hawb"], "map": TANGO_MAP}),
+    ("coupa", {"label": "Coupa report", "role": "Main source: Coupa status, invoice and dispute details",
+               "needs": ["invoice #", "bill of lading", "status"], "map": {**COUPA_UPDATE, **COUPA_FILL}}),
+    ("billing_ct", {"label": "Billing CT report", "role": "Optional: fills columns that are still empty",
+                    "needs": ["stt", "hawb/hbl"], "map": BILLING_CT_FILL}),
+])
+
+
+def coupa_status(value, options):
+    """Coupa 'Approved' -> 'Billed - Approved' (the tool's Coupa Status values)."""
+    v = cell_text(value)
+    if not v:
+        return ""
+    for o in options:
+        if norm(o) in (norm(v), norm("Billed - " + v)):
+            return o
+    return v  # unknown: set_fields reports it and leaves the column as it was
+
+
+def read_rows(stream, filename, needs):
+    """Rows of the first sheet as {normalised header: value}. The header row is found by looking for
+    the report's key columns in the first 10 rows (Billing CT has a blank first row)."""
+    name = (filename or "").lower()
+    if name.endswith((".xlsx", ".xlsm")):
+        wb = load_workbook(stream, read_only=True, data_only=True)
+        rows = list(wb.worksheets[0].iter_rows(values_only=True))
+        wb.close()
+    elif name.endswith(".csv"):
+        rows = list(csv.reader(io.StringIO(stream.read().decode("utf-8-sig"))))
+    else:
+        raise ValueError("use an Excel (.xlsx) or CSV file")
+    for i, row in enumerate(rows[:10]):
+        heads = [norm(h) for h in row]
+        if all(n in heads for n in needs):
+            out = []
+            for rn, r in enumerate(rows[i + 1:], start=i + 2):
+                if r and any(c not in (None, "") for c in r):
+                    d = {"_row": rn}
+                    for h, v in zip(heads, r):
+                        if h and h not in d:  # first column wins when a header repeats
+                            d[h] = v
+                    out.append(d)
+            return out
+    raise ValueError("the columns " + ", ".join(f"'{n}'" for n in needs) + " were not found in the first rows")
+
+
+class Report:
+    def __init__(self, kind):
+        self.kind, self.label = kind, SOURCES[kind]["label"]
+        self.rows = self.created = self.updated = self.unchanged = 0
+        self.notes = []            # (row, text) - rows left out and why
+        self.warnings = Counter()  # "Field: problem" -> count
+
+    def note(self, row, text):
+        self.notes.append((row, text))
+
+
+def run_import(files, user, helpers):
+    """files: {kind: rows}. helpers: functions from app.py. Changes the session; the caller commits
+    (Apply) or rolls back (Preview). Returns (reports, changes)."""
+    Task, db, set_fields = helpers["Task"], helpers["db"], helpers["set_fields"]
+    options = helpers["coupa_options"]
+    tasks = Task.query.order_by(Task.id).all()
+    by_stt, by_hawb, by_inv = {}, {}, {}
+
+    def index(t):
+        d = t.data or {}
+        for idx, k in ((by_stt, "stt"), (by_hawb, "hawb"), (by_inv, "gbs_invoice_number")):
+            if key_of(d.get(k)):
+                idx.setdefault(key_of(d[k]), t)  # first entered wins
+
+    for t in tasks:
+        index(t)
+    before = {t.id: dict(t.data or {}) for t in tasks}
+    new_ids = set()
+    reports = []
+
+    def save(task, values, rep, row_no):
+        """Store values; True when the task really changed."""
+        old = dict(task.data or {})
+        warns = []
+        errs = set_fields(task, values, user, stamp=True, warnings=warns)
+        for w in warns:
+            rep.warnings[w] += 1
+        if errs:
+            rep.note(row_no, "; ".join(errs))
+            return False
+        new = task.data or {}
+        if all((old.get(k) or "") == (new.get(k) or "") for k in set(old) | set(new) if k != "updated_as_of"):
+            task.data = {**new, "updated_as_of": old.get("updated_as_of", "")}  # nothing new: keep the old stamp
+            return False
+        return True
+
+    def count(rep, changed):
+        if changed:
+            rep.updated += 1
+        else:
+            rep.unchanged += 1
+
+    def fill_blanks(task, values):
+        d = task.data or {}
+        return {k: v for k, v in values.items() if v not in ("", None) and not str(d.get(k) or "").strip()}
+
+    def mapped(row, mapping):
+        out = {}
+        for h, key in mapping.items():
+            if h in row and key not in out:
+                v = cell_text(row[h])
+                if v:
+                    out[key] = v
+        return out
+
+    # 1. Tango landing page
+    if "tango" in files:
+        rep = Report("tango")
+        seen_in_file = set()
+        for row in files["tango"]:
+            n = row["_row"]
+            rep.rows += 1
+            values = mapped(row, TANGO_MAP)
+            stt = key_of(values.get("stt"))
+            if not stt:
+                rep.note(n, "no STT - left out (STT is the identifier)")
+                continue
+            if stt in seen_in_file:
+                rep.note(n, f"STT {values['stt']} appears earlier in this file - left out")
+                continue
+            seen_in_file.add(stt)
+            task = by_stt.get(stt)
+            if task is None:
+                task = Task(data={}, status="Unassigned")
+                db.session.add(task)
+                db.session.flush()
+                new_ids.add(task.id)
+                save(task, values, rep, n)
+                rep.created += 1
+                index(task)
+                continue
+            count(rep, save(task, fill_blanks(task, values), rep, n))
+        reports.append(rep)
+
+    # 2. Coupa report
+    if "coupa" in files:
+        rep = Report("coupa")
+        for row in files["coupa"]:
+            n = row["_row"]
+            rep.rows += 1
+            inv, bol = cell_text(row.get("invoice #")), cell_text(row.get("bill of lading"))
+            task = by_inv.get(key_of(inv))
+            if task is None:
+                for cand in (bol, bol.split("-")[0]):
+                    if key_of(cand) in by_hawb:
+                        task = by_hawb[key_of(cand)]
+                        break
+                if task is not None:
+                    have = cell_text((task.data or {}).get("gbs_invoice_number"))
+                    if have and key_of(have) != key_of(inv):
+                        rep.note(n, f"invoice {inv}: HAWB {task.data.get('hawb')} (task #{task.id}) already has "
+                                    f"invoice {have} - left out, update that task by hand if this one replaces it")
+                        continue
+            if task is None:
+                rep.note(n, f"invoice {inv or '(none)'}, Bill of Lading {bol or '(none)'}: no task with this "
+                            "GBS Invoice Number or HAWB - left out")
+                continue
+            update = mapped(row, COUPA_UPDATE)
+            if "coupa_status" in update:
+                update["coupa_status"] = coupa_status(update["coupa_status"], options)
+            values = {**fill_blanks(task, mapped(row, COUPA_FILL)), **update}
+            count(rep, save(task, values, rep, n))
+            index(task)
+        reports.append(rep)
+
+    # 3. Billing CT report (optional, fill empty columns only)
+    if "billing_ct" in files:
+        rep = Report("billing_ct")
+        not_found = 0
+        for row in files["billing_ct"]:
+            n = row["_row"]
+            rep.rows += 1
+            values = mapped(row, BILLING_CT_FILL)
+            task = by_stt.get(key_of(values.get("stt"))) or by_hawb.get(key_of(values.get("hawb")))
+            if task is None:
+                not_found += 1
+                continue
+            if "coupa_status" in values:
+                values["coupa_status"] = coupa_status(values["coupa_status"], options)
+            values.pop("stt", None)
+            count(rep, save(task, fill_blanks(task, values), rep, n))
+        if not_found:
+            rep.note(None, f"{not_found} row(s) have an STT/HAWB that is not in the tool - not used "
+                           "(Billing CT only adds to existing tasks)")
+        reports.append(rep)
+
+    # What changed, for the preview
+    db.session.flush()
+    changes = []
+    for t in Task.query.order_by(Task.id).all():
+        if t.id in new_ids:
+            continue
+        old = before.get(t.id, {})
+        for k, v in (t.data or {}).items():
+            if k not in ("updated_as_of", "pic", "week", "bwc", "country_code", "region", "country",
+                         "country_abbreviation") and (old.get(k) or "") != (v or ""):
+                changes.append((t, k, old.get(k) or "", v or ""))
+    return reports, changes, sorted(new_ids)

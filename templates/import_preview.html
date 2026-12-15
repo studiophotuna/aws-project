@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Import preview{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Import preview</h1>
+    <p class="hint">Nothing has been saved yet. Check the summary, then apply or cancel.</p>
+  </div>
+  <form method="post" action="{{ url_for('import_sources_apply') }}" class="report-actions" style="margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <a class="button" href="{{ url_for('import_tasks') }}">Cancel</a>
+    <button class="primary">Apply import</button>
+  </form>
+</div>
+
+<div class="source-summary">
+  {% for r in reports %}
+  <section class="card">
+    <h2>{{ r.label }}</h2>
+    <p class="muted small">{{ names[r.kind] }} &middot; {{ r.rows }} row{{ 's' if r.rows != 1 }}</p>
+    <div class="source-stats">
+      {% if r.kind == 'tango' %}<div><b>{{ r.created }}</b><span>new tasks</span></div>{% endif %}
+      <div><b>{{ r.updated }}</b><span>tasks updated</span></div>
+      <div><b>{{ r.unchanged }}</b><span>already up to date</span></div>
+      <div class="{{ 'warn' if r.notes }}"><b>{{ r.notes|selectattr(0)|list|length }}</b><span>rows left out</span></div>
+    </div>
+    {% if r.notes %}
+    <details {% if r.notes|length < 8 %}open{% endif %}><summary>Rows left out and notes ({{ r.notes|length }})</summary>
+      <ul class="small">{% for n, text in r.notes[:100] %}<li>{% if n %}Row {{ n }}: {% endif %}{{ text }}</li>{% endfor %}
+        {% if r.notes|length > 100 %}<li class="muted">… and {{ r.notes|length - 100 }} more</li>{% endif %}</ul>
+    </details>
+    {% endif %}
+    {% if r.warnings %}
+    <details><summary>Values skipped ({{ r.warnings.values()|sum }})</summary>
+      <ul class="small">{% for w, c in r.warnings.most_common(30) %}<li>{{ w }}{% if c > 1 %} &times; {{ c }}{% endif %}</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+{% if new_count %}
+<section class="card flush">
+  <div class="report-result"><div><b>{{ new_count }}</b> new task{{ 's' if new_count != 1 }}</div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>STT</th><th>HAWB</th><th>Project ID</th><th>Origin</th><th>Destination</th><th>Tango Module</th><th>File Type</th></tr></thead>
+    <tbody>{% for t in new_tasks %}{% set d = t.data or {} %}
+      <tr><td>{{ d.get('stt', '') }}</td><td>{{ d.get('hawb', '') }}</td><td>{{ d.get('project_id', '') }}</td><td>{{ d.get('origin_country', '') }}</td>
+        <td>{{ d.get('destination_country', '') }}</td><td>{{ d.get('tango_module', '') }}</td><td>{{ d.get('file_type', '') }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% if new_count > new_tasks|length %}<p class="muted small" style="padding:10px 16px;margin:0">Showing {{ new_tasks|length }} of {{ new_count }}.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card flush">
+  <div class="report-result"><div><b>{{ change_count }}</b> change{{ 's' if change_count != 1 }} to existing tasks</div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Task</th><th>Column</th><th>Now</th><th>After import</th></tr></thead>
+    <tbody>{% for t, k, old, new in changes %}
+      <tr><td>{{ (t.data or {}).get('stt') or ('#' ~ t.id) }}</td><td>{{ FIELD_BY_KEY[k].label if k in FIELD_BY_KEY else k }}</td>
+        <td class="muted">{{ display_value(k, old) or '(empty)' }}</td><td><b>{{ display_value(k, new) }}</b></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No existing task changes.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if change_count > changes|length %}<p class="muted small" style="padding:10px 16px;margin:0">Showing the first {{ changes|length }} of {{ change_count }}.</p>{% endif %}
+</section>
+{% endblock %}

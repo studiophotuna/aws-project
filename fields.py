@@ -38,7 +38,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July",
 # Placeholder lists - replace with the real values used by the team.
 COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Approved",
                   "Billed - Disputed", "Billed - Abandoned"]
-FILE_TYPES = ["Over", "Standard", "Handover"]
+FILE_TYPES = ["Over", "Standard", "Handover", "Consol House"]
 MODES = ["Air", "Ocean", "Road", "Courier"]
 
 

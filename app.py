@@ -4,6 +4,7 @@ import re
 import io
 import os
 import secrets
+import shutil
 import socket
 import sqlite3
 from datetime import date, datetime
@@ -24,6 +25,8 @@ from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, 
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
+from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
+from sources import read_rows as read_source_rows
 from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
@@ -224,11 +227,13 @@ def last_audit_id(task):
     return db.session.query(db.func.max(AuditLog.id)).filter(AuditLog.task_id == task.id).scalar() or 0
 
 
-def set_fields(task, values, user, stamp=True, others=None, conflicts=None):
+def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warnings=None):
     """Validate & store submitted values. Returns list of error messages.
     `others` (from changes_since) merges edits made by colleagues while this form was open:
     fields the user left as they were keep the colleague's value; fields both changed are a conflict."""
     others = others or {}
+    # warnings: a list for source-file imports - a bad value there is skipped (and noted) instead of
+    # stopping the whole import, so one "SBI DATE" placeholder does not block a 1,400-row report.
     if task_locked(task, user):
         return [LOCK_MESSAGE]
     data = dict(task.data or {})
@@ -251,7 +256,7 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None):
             if raw.endswith(".0"):
                 raw = raw[:-2]
         if f.get("pattern") and raw and not re.fullmatch(f["pattern"], raw.removesuffix(".0")):
-            errors.append(f"{f['label']}: '{raw}' is not valid ({f['hint']})")
+            (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not valid ({f['hint']})")
             continue
         elif f.get("pattern") and raw:
             raw = raw.removesuffix(".0")
@@ -259,17 +264,17 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None):
             try:
                 raw = parse_date(raw).isoformat()
             except ValueError as e:
-                errors.append(f"{f['label']}: {e}")
+                (errors if warnings is None else warnings).append(f"{f['label']}: {e}")
                 continue
         elif f["type"] == "number" and raw:
             try:
                 float(raw.replace(",", ""))
                 raw = raw.replace(",", "")
             except ValueError:
-                errors.append(f"{f['label']}: '{raw}' is not a number")
+                (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not a number")
                 continue
         elif f["type"] == "select" and raw and f["options"] and raw not in f["options"]:
-            errors.append(f"{f['label']}: '{raw}' is not one of the allowed values")
+            (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not one of the allowed values")
             continue
         old = data.get(key, "") or ""
         if key in others and raw != old:
@@ -381,6 +386,17 @@ def read_upload(file_storage):
         return [dict(zip(headers, r)) for r in rows[1:] if any(c not in (None, "") for c in r)]
     text = file_storage.read().decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def _clean_uploads(folder, max_age_hours=24):
+    """Remove preview uploads nobody applied."""
+    if not os.path.isdir(folder):
+        return
+    cutoff = datetime.now().timestamp() - max_age_hours * 3600
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if os.path.isdir(path) and os.path.getmtime(path) < cutoff:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def _norm(s):
@@ -725,7 +741,80 @@ def register_routes(app):
                       + (f", {skipped} duplicate STT row(s) left out (the first entered is kept)." if skipped else "."),
                       "success")
                 return redirect(url_for("allocate"))
-        return render_template("import.html")
+        return render_template("import.html", sources=SOURCES, ct_skipped=BILLING_CT_SKIPPED,
+                               coupa_update=COUPA_UPDATE, coupa_fill=COUPA_FILL)
+
+    # ---- source files: Tango landing page, Coupa report, Billing CT report
+    def _uploads_dir(token=""):
+        return os.path.join(app.instance_path, "uploads", token)
+
+    def _load_sources(token):
+        files = {}
+        folder = _uploads_dir(token)
+        for kind, src in SOURCES.items():
+            for ext in (".xlsx", ".xlsm", ".csv"):
+                path = os.path.join(folder, kind + ext)
+                if os.path.exists(path):
+                    with open(path, "rb") as fh:
+                        files[kind] = read_source_rows(fh, path, src["needs"])
+        return files
+
+    def _run_sources(files):
+        return run_import(files, current_user, {"Task": Task, "db": db, "set_fields": set_fields,
+                                                "coupa_options": COUPA_STATUSES})
+
+    @app.route("/import/sources", methods=["POST"])
+    @login_required
+    def import_sources():
+        lead_required()
+        _clean_uploads(_uploads_dir())
+        token = secrets.token_hex(8)
+        folder = _uploads_dir(token)
+        files, problems = {}, []
+        for kind, src in SOURCES.items():
+            f = request.files.get(kind)
+            if not f or not f.filename:
+                continue
+            ext = os.path.splitext(f.filename.lower())[1]
+            if ext not in (".xlsx", ".xlsm", ".csv"):
+                problems.append(f"{src['label']}: use an Excel (.xlsx) or CSV file.")
+                continue
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, kind + ext)
+            f.save(path)
+            try:
+                with open(path, "rb") as fh:
+                    files[kind] = read_source_rows(fh, path, src["needs"])
+            except Exception as e:  # noqa: BLE001 - show any read problem to the user
+                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
+        if problems or not files:
+            for p in problems or ["Choose at least one file: Tango landing page, Coupa report or Billing CT report."]:
+                flash(p, "error")
+            return redirect(url_for("import_tasks"))
+        reports, changes, new_ids = _run_sources(files)
+        new_tasks = [db.session.get(Task, i) for i in new_ids[:200]]
+        page = render_template("import_preview.html", reports=reports, changes=changes[:300],
+                               change_count=len(changes), new_tasks=new_tasks, new_count=len(new_ids),
+                               token=token, names={k: request.files[k].filename for k in files})
+        db.session.rollback()  # preview only - nothing is saved until Apply
+        return page
+
+    @app.route("/import/sources/apply", methods=["POST"])
+    @login_required
+    def import_sources_apply():
+        lead_required()
+        token = request.form.get("token", "")
+        if not re.fullmatch(r"[0-9a-f]{16}", token) or not os.path.isdir(_uploads_dir(token)):
+            flash("This preview has expired - upload the files again.", "error")
+            return redirect(url_for("import_tasks"))
+        reports, changes, new_ids = _run_sources(_load_sources(token))
+        db.session.commit()
+        shutil.rmtree(_uploads_dir(token), ignore_errors=True)
+        for r in reports:
+            left = sum(1 for n, _ in r.notes if n is not None)
+            flash(f"{r.label}: {r.created} new task(s), {r.updated} updated, {r.unchanged} already up to date"
+                  + (f", {left} row(s) left out" if left else "") + ".", "success")
+        return redirect(url_for("allocate") if new_ids else url_for("dashboard"))
 
     @app.route("/import/template")
     @login_required

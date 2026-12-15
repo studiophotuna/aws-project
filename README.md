@@ -28,7 +28,14 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | Tango Source cannot be downloaded / Manual input only | PIC |
 
 - Dates are entered and shown as **DD/MM/YYYY**.
-- **Import** Tango downloads (CSV or .xlsx); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
+- **Import source reports** (Import page) with a preview before anything is saved:
+  1. **Tango landing page** (main) creates one task per STT; an STT already in the tool only gets its empty Tango columns filled.
+  2. **Coupa report** (main) updates Coupa Status, GBS Invoice Number, Billing Rejection Reason, GBS Inv Date and Amount Billed to AWS,
+     matched on GBS Invoice Number or on the HAWB at the start of "Bill of Lading"; it fills GBS Comment and PUP only if empty.
+  3. **Billing CT report** (optional) only fills columns that are still empty, matched on STT or HAWB. Its shifted columns
+     ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
+  Upload any one, two or all three. The column mappings are at the top of `sources.py`.
+- **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
 - **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, destination lookup), recent activity, upcoming BWC closings and latest updated tasks.
 - **Announcements** (Admin and Team Lead, in the menu under General): post a title, short message, optional link, colour (navy, blue or orange for important) and an optional *show until* date. The three newest live announcements appear as a banner strip on everyone's Home page.
 - **Billed - Approved lock**: once a task's Coupa Status is *Billed - Approved*, only an Admin or Team Lead can change it. Other roles see it read only, and task lists show a lock icon next to the STT.
