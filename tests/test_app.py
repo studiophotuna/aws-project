@@ -351,7 +351,17 @@ def test_source_reports_import(client):
     with client.app.app_context():
         assert Task.query.filter(Task.data["stt"].as_string() == "7001").one().data["coupa_status"] == "Billed - Approved"
 
-    # Wrong file in a box: clear message, nothing saved
-    r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["STT", "HAWB"], ["1", "2"]]), "x.xlsx")},
+    # A Coupa report put in the Tango box is recognised and read as the Coupa report
+    coupa3 = _xlsx([["Invoice #", "Status", "Bill of Lading"], ["SG202", "Disputed", "SYD002"]])
+    page = client.post("/import/sources", data={"csrf": t, "tango": (coupa3, "coupa.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "looks like the Coupa report" in page and "Billed - Disputed" in page
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    with client.app.app_context():
+        assert Task.query.filter(Task.data["stt"].as_string() == "7002").one().data["coupa_status"] == "Billed - Disputed"
+
+    # A file that is none of the reports: clear message, nothing saved
+    r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["Name", "Total"], ["1", "2"]]), "x.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
     assert b"right file for this box" in r.data

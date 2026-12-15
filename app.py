@@ -763,6 +763,18 @@ def register_routes(app):
         return run_import(files, current_user, {"Task": Task, "db": db, "set_fields": set_fields,
                                                 "coupa_options": COUPA_STATUSES})
 
+    def _detect_source(path, skip):
+        for other in ("coupa", "billing_ct", "tango"):
+            if other in skip:
+                continue
+            try:
+                with open(path, "rb") as fh:
+                    read_source_rows(fh, path, SOURCES[other]["needs"])
+                return other
+            except Exception:  # noqa: BLE001 - not this report
+                continue
+        return None
+
     @app.route("/import/sources", methods=["POST"])
     @login_required
     def import_sources():
@@ -770,7 +782,7 @@ def register_routes(app):
         _clean_uploads(_uploads_dir())
         token = secrets.token_hex(8)
         folder = _uploads_dir(token)
-        files, problems = {}, []
+        files, problems, names = {}, [], {}
         for kind, src in SOURCES.items():
             f = request.files.get(kind)
             if not f or not f.filename:
@@ -785,8 +797,19 @@ def register_routes(app):
             try:
                 with open(path, "rb") as fh:
                     files[kind] = read_source_rows(fh, path, src["needs"])
+                names[kind] = f.filename
             except Exception as e:  # noqa: BLE001 - show any read problem to the user
-                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
+                other = _detect_source(path, skip={kind} | set(files) | {k for k in SOURCES if request.files.get(k)
+                                                                         and request.files[k].filename})
+                if other:  # a file put in the wrong box: read it as the report it is
+                    moved = os.path.join(folder, other + ext)
+                    os.replace(path, moved)
+                    with open(moved, "rb") as fh:
+                        files[other] = read_source_rows(fh, moved, SOURCES[other]["needs"])
+                    names[other] = f.filename
+                    flash(f"{f.filename} looks like the {SOURCES[other]['label']}, so it was read as that.", "success")
+                else:
+                    problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
         if problems or not files:
             for p in problems or ["Choose at least one file: Tango landing page, Coupa report or Billing CT report."]:
                 flash(p, "error")
@@ -795,7 +818,7 @@ def register_routes(app):
         new_tasks = [db.session.get(Task, i) for i in new_ids[:200]]
         page = render_template("import_preview.html", reports=reports, changes=changes[:300],
                                change_count=len(changes), new_tasks=new_tasks, new_count=len(new_ids),
-                               token=token, names={k: request.files[k].filename for k in files})
+                               token=token, names=names)
         db.session.rollback()  # preview only - nothing is saved until Apply
         return page
 
