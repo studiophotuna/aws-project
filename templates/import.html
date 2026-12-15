@@ -16,7 +16,7 @@
     <label class="source-slot">
       <span class="source-name">{{ loop.index }}. {{ src.label }}{% if kind == 'billing_ct' %} <span class="tag">optional</span>{% endif %}</span>
       <span class="hint">{{ src.role }}</span>
-      <input type="file" name="{{ kind }}" accept=".xlsx,.xlsm,.csv">
+      <input type="file" name="{{ kind }}" accept=".xlsx,.xlsm,.xls,.xlsb,.csv">
     </label>
     {% endfor %}
     <p class="hint">Upload one, two or all three. They are read in this order: Tango creates tasks, Coupa updates them,
@@ -62,7 +62,7 @@
     <a href="{{ url_for('import_template') }}">Blank Excel template</a></p>
   <form method="post" enctype="multipart/form-data" class="source-form">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label class="source-slot"><span class="source-name">File</span><input type="file" name="file" accept=".csv,.xlsx,.xlsm" required></label>
+    <label class="source-slot"><span class="source-name">File</span><input type="file" name="file" accept=".csv,.xlsx,.xlsm,.xls,.xlsb" required></label>
     <label class="source-slot"><span class="source-name">If a row matches an existing task on</span>
       <select name="match_on">
         <option value="">— always create new tasks —</option>

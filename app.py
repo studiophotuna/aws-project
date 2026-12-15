@@ -28,7 +28,7 @@ from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, 
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
 from sources import detect as detect_source
-from sources import find_header, read_sheets
+from sources import EXCEL_TYPES, find_header, read_sheets
 from sources import to_rows as rows_from_sheets
 from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
 
@@ -375,18 +375,20 @@ def _safe_date(value):
 
 
 def read_upload(file_storage):
-    """Return list of dict rows from an uploaded CSV or XLSX file."""
+    """Return list of dict rows from an uploaded tracker file (CSV, .xlsx, .xls or .xlsb)."""
     name = (file_storage.filename or "").lower()
-    if name.endswith((".xlsx", ".xlsm")):
-        wb = load_workbook(file_storage, read_only=True, data_only=True)
-        rows = list(wb.active.iter_rows(values_only=True))
-        # Skip a group-header row (like the one our export writes) if present.
-        if rows and len(rows) > 1 and _header_hits(rows[1]) > _header_hits(rows[0]):
-            rows = rows[1:]
+    if name.endswith(EXCEL_TYPES):
+        sheets = read_sheets(file_storage.stream, file_storage.filename)
+        rows = next((r for _, r in sheets if r), [])
+        rows = [cells for _, cells in rows]
+        # The header row is the one with the most tracker column names (our export has a blank first row).
+        best = max(range(min(30, len(rows))), key=lambda i: _header_hits(rows[i]), default=0)
+        rows = rows[best:]
         if not rows:
             return []
         headers = [str(h or "").strip() for h in rows[0]]
-        return [dict(zip(headers, r)) for r in rows[1:] if any(c not in (None, "") for c in r)]
+        whole = lambda v: int(v) if isinstance(v, float) and v.is_integer() else v  # 70297011544473.0 -> 70297011544473
+        return [dict(zip(headers, map(whole, r))) for r in rows[1:] if any(c not in (None, "") for c in r)]
     text = file_storage.read().decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(text)))
 
@@ -774,13 +776,14 @@ def register_routes(app):
             if not f or not f.filename:
                 continue
             ext = os.path.splitext(f.filename.lower())[1]
-            if ext not in (".xlsx", ".xlsm", ".csv"):
-                problems.append(f"{src['label']}: use an Excel (.xlsx) or CSV file.")
+            if ext not in (".xlsx", ".xlsm", ".xls", ".xlsb", ".csv"):
+                problems.append(f"{src['label']}: use an Excel (.xlsx, .xls, .xlsb) or CSV file.")
                 continue
             try:
                 sheets = read_sheets(f.stream, f.filename)  # each file is read once
             except Exception as e:  # noqa: BLE001 - show any read problem to the user
-                problems.append(f"{src['label']} ({f.filename}): could not read the file ({e}).")
+                problems.append(f"{src['label']} ({f.filename}): " + (str(e) if isinstance(e, ValueError)
+                                                                      else f"could not read the file ({e})") + ".")
                 continue
             target = kind
             if not find_header(sheets, src["needs"]):

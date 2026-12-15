@@ -139,32 +139,60 @@ def hkey(s):
 HEADER_ROWS = 30  # the header row is looked for in the first 30 rows of every sheet
 
 
+EXCEL_TYPES = (".xlsx", ".xlsm", ".xls", ".xlsb")
+PROTECTED = ("the file is protected (a password or a company sensitivity label such as 'Confidential' encrypts it). "
+             "Open it in Excel, choose File > Save As, save a copy as .xlsx without the protection or label, and import that copy")
+
+
 def read_sheets(stream, filename):
-    """Every sheet of an Excel file (or the CSV) as [(sheet name, [(row number, cells)])], read once."""
+    """Every sheet of an Excel file (or the CSV) as [(sheet name, [(row number, cells)])], read once.
+    .xlsx/.xlsm/.xls/.xlsb are read with python-calamine (fast); openpyxl is the fallback for .xlsx/.xlsm."""
     name = (filename or "").lower()
     if name.endswith(".csv"):
         rows = csv.reader(io.StringIO(stream.read().decode("utf-8-sig")))
         return [("CSV", [(n, r) for n, r in enumerate(rows, start=1) if any(c.strip() for c in r)])]
-    if not name.endswith((".xlsx", ".xlsm")):
-        raise ValueError("use an Excel (.xlsx) or CSV file")
-    try:  # python-calamine reads large exports (30,000+ rows) about ten times faster than openpyxl
+    if not name.endswith(EXCEL_TYPES):
+        raise ValueError("use an Excel (.xlsx, .xls, .xlsb) or CSV file")
+    data = stream.read()
+    # .xlsx/.xlsb are zip files; one that starts like an old .xls container is an encrypted (protected) workbook
+    if name.endswith((".xlsx", ".xlsm", ".xlsb")) and data[:4] == b"\xd0\xcf\x11\xe0":
+        raise ValueError(PROTECTED)
+    try:
         from python_calamine import CalamineWorkbook
     except ImportError:
         CalamineWorkbook = None
     if CalamineWorkbook is not None:
-        data = stream.read()
         try:
             wb = CalamineWorkbook.from_filelike(io.BytesIO(data))
             return [(sn, [(n, r) for n, r in enumerate(wb.get_sheet_by_name(sn).to_python(skip_empty_area=False), start=1)
                           if any(c not in (None, "") for c in r)]) for sn in wb.sheet_names]
-        except Exception:  # noqa: BLE001 - fall back to openpyxl for anything calamine cannot read
-            stream = io.BytesIO(data)
-    wb = load_workbook(stream, read_only=True, data_only=True)
+        except Exception as e:  # noqa: BLE001
+            if re.search(r"password|encrypt|protect", str(e), re.I):
+                raise ValueError(PROTECTED) from e
+            if not name.endswith((".xlsx", ".xlsm")):
+                raise ValueError(f"the file could not be read ({e})") from e
+    elif not name.endswith((".xlsx", ".xlsm")):
+        raise ValueError("old Excel formats (.xls, .xlsb) need python-calamine: run  pip install -r requirements.txt")
+    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
-        return [(ws.title, [(n, r) for n, r in enumerate(ws.iter_rows(values_only=True), start=1)
-                            if any(c not in (None, "") for c in r)]) for ws in wb.worksheets]
+        out = []
+        for ws in wb.worksheets:
+            ws.reset_dimensions()  # some exports store a wrong size (e.g. "A1"); read every row and column anyway
+            out.append((ws.title, [(n, r) for n, r in enumerate(ws.iter_rows(values_only=True), start=1)
+                                   if any(c not in (None, "") for c in r)]))
+        return out
     finally:
         wb.close()
+
+
+def seen(sheets):
+    """Short description of what was read, for the 'columns not found' message."""
+    parts = []
+    for name, rows in sheets:
+        first = rows[0] if rows else None
+        start = " | ".join([cell_text(c) for c in first[1] if cell_text(c)][:6]) if first else ""
+        parts.append(f'"{name}": {len(rows)} row(s)' + (f", row {first[0]} starts: {start or '(empty)'}" if first else ""))
+    return "; ".join(parts) or "no sheets with data"
 
 
 def find_header(sheets, needs):
@@ -188,7 +216,8 @@ def to_rows(sheets, needs):
     found = find_header(sheets, needs)
     if not found:
         raise ValueError("the columns " + ", ".join(f"'{n}'" for n in needs) + f" were not found in the first "
-                         f"{HEADER_ROWS} rows of any sheet (spaces, capitals and punctuation are ignored)")
+                         f"{HEADER_ROWS} rows of any sheet (spaces, capitals and punctuation are ignored). "
+                         f"What the import saw: {seen(sheets)}")
     si, i, heads = found
     out = []
     for rn, cells in sheets[si][1][i + 1:]:

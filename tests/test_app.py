@@ -394,3 +394,58 @@ def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
     with client.app.app_context():
         d = Task.query.one().data
         assert d["gbs_invoice_number"] == "SG555" and d["aws_payment_month"] == "10" and d["coupa_comments"] == "ok"
+
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")  # small made-up files in old Excel formats
+
+
+def test_old_excel_formats_protected_and_wrong_files(client):
+    import zipfile
+    from openpyxl import Workbook
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    assert b".xls,.xlsb" in client.get("/import").data                      # the file pickers show old formats
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB781385", "stt": "205"})
+    for name in ("coupa_old.xls",):                                           # Excel 97-2003 workbook
+        with open(os.path.join(FIXTURES, name), "rb") as fh:
+            page = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), name)},
+                               content_type="multipart/form-data").get_data(as_text=True)
+        assert "SG10299001" in page and "Billed - Approved" in page and "777.5" in page, name
+    # protected (encrypted) workbook: plain explanation
+    r = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"\xd0\xcf\x11\xe0" + b"\0" * 600), "p.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"the file is protected" in r.data
+    # not a Coupa report: says what it saw
+    wb = Workbook()
+    wb.active.title = "Report"
+    wb.active.append(["Customer", "Amount"])
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    r = client.post("/import/sources", data={"csrf": t, "coupa": (out, "x.xlsx")}, content_type="multipart/form-data",
+                    follow_redirects=True)
+    assert b"What the import saw: &#34;Report&#34;: 1 row(s), row 1 starts: Customer | Amount" in r.data
+    # a workbook whose stored size is wrong ("A1") is still read in full, also without python-calamine
+    wb = Workbook()
+    wb.active.append(["Invoice #", "Status", "Bill of Lading"])
+    wb.active.append(["SG7", "Approved", "HAWB781385"])
+    raw = io.BytesIO()
+    wb.save(raw)
+    zin, fixed = zipfile.ZipFile(raw), io.BytesIO()
+    with zipfile.ZipFile(fixed, "w") as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = re.sub(rb'<dimension ref="[^"]+"\s*/>', b'<dimension ref="A1"/>', data)
+            zout.writestr(item, data)
+    import sources
+    from unittest import mock
+    with mock.patch.dict("sys.modules", {"python_calamine": None}):
+        fixed.seek(0)
+        sheets = sources.read_sheets(fixed, "dim.xlsx")
+    assert sheets[0][1][0][1][:3] == ("Invoice #", "Status", "Bill of Lading")
+    # tracker box accepts old .xls too
+    with open(os.path.join(FIXTURES, "coupa_old.xls"), "rb") as fh:
+        r = client.post("/import", data={"csrf": t, "file": (io.BytesIO(fh.read()), "old.xls")},
+                        content_type="multipart/form-data", follow_redirects=True)
+    assert r.status_code == 200 and b"Could not read file" not in r.data
