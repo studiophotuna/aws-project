@@ -3,6 +3,7 @@ import csv
 import re
 import io
 import os
+import pickle
 import secrets
 import shutil
 import socket
@@ -26,7 +27,9 @@ from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, 
                     editable_by, readonly_note)
 from formulas import apply_formulas, bwc_status, fmt_date, parse_date
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
-from sources import read_rows as read_source_rows
+from sources import detect as detect_source
+from sources import find_header, read_sheets
+from sources import to_rows as rows_from_sheets
 from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
@@ -749,31 +752,13 @@ def register_routes(app):
         return os.path.join(app.instance_path, "uploads", token)
 
     def _load_sources(token):
-        files = {}
-        folder = _uploads_dir(token)
-        for kind, src in SOURCES.items():
-            for ext in (".xlsx", ".xlsm", ".csv"):
-                path = os.path.join(folder, kind + ext)
-                if os.path.exists(path):
-                    with open(path, "rb") as fh:
-                        files[kind] = read_source_rows(fh, path, src["needs"])
-        return files
+        """The rows read at preview time (saved beside the upload), so Apply does not read the files again."""
+        with open(os.path.join(_uploads_dir(token), "parsed.pickle"), "rb") as fh:
+            return pickle.load(fh)  # written by import_sources below, in this app's own folder
 
     def _run_sources(files):
         return run_import(files, current_user, {"Task": Task, "db": db, "set_fields": set_fields,
                                                 "coupa_options": COUPA_STATUSES})
-
-    def _detect_source(path, skip):
-        for other in ("coupa", "billing_ct", "tango"):
-            if other in skip:
-                continue
-            try:
-                with open(path, "rb") as fh:
-                    read_source_rows(fh, path, SOURCES[other]["needs"])
-                return other
-            except Exception:  # noqa: BLE001 - not this report
-                continue
-        return None
 
     @app.route("/import/sources", methods=["POST"])
     @login_required
@@ -783,6 +768,7 @@ def register_routes(app):
         token = secrets.token_hex(8)
         folder = _uploads_dir(token)
         files, problems, names = {}, [], {}
+        filled = {k for k in SOURCES if request.files.get(k) and request.files[k].filename}
         for kind, src in SOURCES.items():
             f = request.files.get(kind)
             if not f or not f.filename:
@@ -791,29 +777,29 @@ def register_routes(app):
             if ext not in (".xlsx", ".xlsm", ".csv"):
                 problems.append(f"{src['label']}: use an Excel (.xlsx) or CSV file.")
                 continue
-            os.makedirs(folder, exist_ok=True)
-            path = os.path.join(folder, kind + ext)
-            f.save(path)
             try:
-                with open(path, "rb") as fh:
-                    files[kind] = read_source_rows(fh, path, src["needs"])
-                names[kind] = f.filename
+                sheets = read_sheets(f.stream, f.filename)  # each file is read once
             except Exception as e:  # noqa: BLE001 - show any read problem to the user
-                other = _detect_source(path, skip={kind} | set(files) | {k for k in SOURCES if request.files.get(k)
-                                                                         and request.files[k].filename})
-                if other:  # a file put in the wrong box: read it as the report it is
-                    moved = os.path.join(folder, other + ext)
-                    os.replace(path, moved)
-                    with open(moved, "rb") as fh:
-                        files[other] = read_source_rows(fh, moved, SOURCES[other]["needs"])
-                    names[other] = f.filename
+                problems.append(f"{src['label']} ({f.filename}): could not read the file ({e}).")
+                continue
+            target = kind
+            if not find_header(sheets, src["needs"]):
+                other = detect_source(sheets)
+                if other and other != kind and other not in files and other not in filled:
+                    target = other  # a file put in the wrong box: read it as the report it is
                     flash(f"{f.filename} looks like the {SOURCES[other]['label']}, so it was read as that.", "success")
-                else:
-                    problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
+            try:
+                files[target] = rows_from_sheets(sheets, SOURCES[target]["needs"])
+                names[target] = f.filename
+            except ValueError as e:
+                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
         if problems or not files:
             for p in problems or ["Choose at least one file: Tango landing page, Coupa report or Billing CT report."]:
                 flash(p, "error")
             return redirect(url_for("import_tasks"))
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "parsed.pickle"), "wb") as fh:
+            pickle.dump(files, fh)
         reports, changes, new_ids = _run_sources(files)
         new_tasks = [db.session.get(Task, i) for i in new_ids[:200]]
         page = render_template("import_preview.html", reports=reports, changes=changes[:300],
@@ -827,7 +813,7 @@ def register_routes(app):
     def import_sources_apply():
         lead_required()
         token = request.form.get("token", "")
-        if not re.fullmatch(r"[0-9a-f]{16}", token) or not os.path.isdir(_uploads_dir(token)):
+        if not re.fullmatch(r"[0-9a-f]{16}", token) or not os.path.exists(os.path.join(_uploads_dir(token), "parsed.pickle")):
             flash("This preview has expired - upload the files again.", "error")
             return redirect(url_for("import_tasks"))
         reports, changes, new_ids = _run_sources(_load_sources(token))

@@ -365,3 +365,32 @@ def test_source_reports_import(client):
     r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["Name", "Total"], ["1", "2"]]), "x.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
     assert b"right file for this box" in r.data
+
+
+def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
+    """PROD Coupa export: 'Invoice#' without a space, a summary sheet first and title rows above the header."""
+    from openpyxl import Workbook
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "SIN777", "stt": "9001"})
+    wb = Workbook()
+    wb.active.title = "Summary"
+    wb.active.append(["Total invoices", 2])
+    ws = wb.create_sheet("Invoice Data")
+    ws.append(["Coupa - Invoice Data PROD"])
+    ws.append([])
+    ws.append(["INVOICE#", "Inv  Month", "STATUS", "Bill of  Lading", "Comments"])
+    ws.append(["SG555", "Oct", "approved", "SIN777-A-1", "ok"])
+    ws.append(["SG556", "Oct", "Approved", "OTHER1", ""])
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    page = client.post("/import/sources", data={"csrf": t, "coupa": (out, "Coupa - Invoice Data PROD 12-14-26.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Import preview" in page and "SG555" in page and "Billed - Approved" in page
+    assert "1 row(s) are for invoices / HAWBs that are not in the tool" in page
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    with client.app.app_context():
+        d = Task.query.one().data
+        assert d["gbs_invoice_number"] == "SG555" and d["aws_payment_month"] == "10" and d["coupa_comments"] == "ok"

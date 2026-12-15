@@ -131,31 +131,77 @@ def month_number(value):
     return v  # not understood: the import lists it as a skipped value
 
 
-def read_rows(stream, filename, needs):
-    """Rows of the first sheet as {normalised header: value}. The header row is found by looking for
-    the report's key columns in the first 10 rows (Billing CT has a blank first row)."""
+def hkey(s):
+    """Header name for matching: no case, spaces or punctuation, so "Invoice#" = "Invoice #" = "INVOICE #"."""
+    return re.sub(r"[^a-z0-9]", "", cell_text(s).lower())
+
+
+HEADER_ROWS = 30  # the header row is looked for in the first 30 rows of every sheet
+
+
+def read_sheets(stream, filename):
+    """Every sheet of an Excel file (or the CSV) as [(sheet name, [(row number, cells)])], read once."""
     name = (filename or "").lower()
-    if name.endswith((".xlsx", ".xlsm")):
-        wb = load_workbook(stream, read_only=True, data_only=True)
-        rows = list(wb.worksheets[0].iter_rows(values_only=True))
-        wb.close()
-    elif name.endswith(".csv"):
-        rows = list(csv.reader(io.StringIO(stream.read().decode("utf-8-sig"))))
-    else:
+    if name.endswith(".csv"):
+        rows = csv.reader(io.StringIO(stream.read().decode("utf-8-sig")))
+        return [("CSV", [(n, r) for n, r in enumerate(rows, start=1) if any(c.strip() for c in r)])]
+    if not name.endswith((".xlsx", ".xlsm")):
         raise ValueError("use an Excel (.xlsx) or CSV file")
-    for i, row in enumerate(rows[:10]):
-        heads = [norm(h) for h in row]
-        if all(n in heads for n in needs):
-            out = []
-            for rn, r in enumerate(rows[i + 1:], start=i + 2):
-                if r and any(c not in (None, "") for c in r):
-                    d = {"_row": rn}
-                    for h, v in zip(heads, r):
-                        if h and h not in d:  # first column wins when a header repeats
-                            d[h] = v
-                    out.append(d)
-            return out
-    raise ValueError("the columns " + ", ".join(f"'{n}'" for n in needs) + " were not found in the first rows")
+    try:  # python-calamine reads large exports (30,000+ rows) about ten times faster than openpyxl
+        from python_calamine import CalamineWorkbook
+    except ImportError:
+        CalamineWorkbook = None
+    if CalamineWorkbook is not None:
+        data = stream.read()
+        try:
+            wb = CalamineWorkbook.from_filelike(io.BytesIO(data))
+            return [(sn, [(n, r) for n, r in enumerate(wb.get_sheet_by_name(sn).to_python(skip_empty_area=False), start=1)
+                          if any(c not in (None, "") for c in r)]) for sn in wb.sheet_names]
+        except Exception:  # noqa: BLE001 - fall back to openpyxl for anything calamine cannot read
+            stream = io.BytesIO(data)
+    wb = load_workbook(stream, read_only=True, data_only=True)
+    try:
+        return [(ws.title, [(n, r) for n, r in enumerate(ws.iter_rows(values_only=True), start=1)
+                            if any(c not in (None, "") for c in r)]) for ws in wb.worksheets]
+    finally:
+        wb.close()
+
+
+def find_header(sheets, needs):
+    """(sheet index, row index, header keys) of the first row that has all the report's key columns."""
+    want = [hkey(n) for n in needs]
+    for si, (_, rows) in enumerate(sheets):
+        for i, (_, cells) in enumerate(rows[:HEADER_ROWS]):
+            heads = [hkey(h) for h in cells]
+            if all(w in heads for w in want):
+                return si, i, heads
+    return None
+
+
+def detect(sheets):
+    """Which report this is, from its header row: 'coupa', 'billing_ct', 'tango' or None."""
+    return next((k for k in ("coupa", "billing_ct", "tango") if find_header(sheets, SOURCES[k]["needs"])), None)
+
+
+def to_rows(sheets, needs):
+    """Data rows under the header as {header key: value, "_row": row number}."""
+    found = find_header(sheets, needs)
+    if not found:
+        raise ValueError("the columns " + ", ".join(f"'{n}'" for n in needs) + f" were not found in the first "
+                         f"{HEADER_ROWS} rows of any sheet (spaces, capitals and punctuation are ignored)")
+    si, i, heads = found
+    out = []
+    for rn, cells in sheets[si][1][i + 1:]:
+        d = {"_row": rn}
+        for h, v in zip(heads, cells):
+            if h and h not in d:  # first column wins when a header repeats
+                d[h] = v
+        out.append(d)
+    return out
+
+
+def read_rows(stream, filename, needs):
+    return to_rows(read_sheets(stream, filename), needs)
 
 
 class Report:
@@ -218,8 +264,8 @@ def run_import(files, user, helpers):
     def mapped(row, mapping):
         out = {}
         for h, key in mapping.items():
-            if h in row and key not in out:
-                v = cell_text(row[h])
+            if hkey(h) in row and key not in out:
+                v = cell_text(row[hkey(h)])
                 if v:
                     out[key] = v
         return out
@@ -256,10 +302,11 @@ def run_import(files, user, helpers):
     # 2. Coupa report
     if "coupa" in files:
         rep = Report("coupa")
+        not_found, examples = 0, []
         for row in files["coupa"]:
             n = row["_row"]
             rep.rows += 1
-            inv, bol = cell_text(row.get("invoice #")), cell_text(row.get("bill of lading"))
+            inv, bol = cell_text(row.get(hkey("invoice #"))), cell_text(row.get(hkey("bill of lading")))
             task = by_inv.get(key_of(inv))
             if task is None:
                 for cand in (bol, bol.split("-")[0]):
@@ -272,18 +319,22 @@ def run_import(files, user, helpers):
                         rep.note(n, f"invoice {inv}: HAWB {task.data.get('hawb')} (task #{task.id}) already has "
                                     f"invoice {have} - left out, update that task by hand if this one replaces it")
                         continue
-            if task is None:
-                rep.note(n, f"invoice {inv or '(none)'}, Bill of Lading {bol or '(none)'}: no task with this "
-                            "GBS Invoice Number or HAWB - left out")
+            if task is None:  # a PROD export holds every invoice; most are for shipments not in the tool
+                not_found += 1
+                if len(examples) < 20:
+                    examples.append(f"{inv or '(no invoice)'} / {bol or '(no Bill of Lading)'}")
                 continue
             update = mapped(row, COUPA_UPDATE)
             if "coupa_status" in update:
                 update["coupa_status"] = coupa_status(update["coupa_status"], options)
             if "aws_payment_month" in update:
-                update["aws_payment_month"] = month_number(row.get("inv month"))
+                update["aws_payment_month"] = month_number(row.get(hkey("inv month")))
             values = {**fill_blanks(task, mapped(row, COUPA_FILL)), **update}
             count(rep, save(task, values, rep, n))
             index(task)
+        if not_found:
+            rep.note(None, f"{not_found} row(s) are for invoices / HAWBs that are not in the tool - not used (Coupa only "
+                           f"updates existing tasks). First ones: {', '.join(examples)}{', …' if not_found > len(examples) else ''}")
         reports.append(rep)
 
     # 3. Billing CT report (optional, fill empty columns only)
