@@ -5,6 +5,8 @@ clearly-marked assumption that can be changed in one place.
 """
 from datetime import date, datetime
 
+from places import place
+
 DATE_FMT = "%d/%m/%Y"   # how dates are shown and typed (DD/MM/YYYY)
 
 # ASSUMPTION: a task is flagged "Closing soon" when the window closes within N days.
@@ -50,7 +52,8 @@ def apply_formulas(data, destination_lookup, today=None):
 
     # Region / Country Abbreviation / Country from the destination lookup table
     dest = (data.get("destination_country") or "").strip().upper()
-    match = destination_lookup.get(dest, {})
+    # The team's lookup table wins; otherwise the built-in table reads airport codes (SIN, NRT...), ISO codes and names
+    match = destination_lookup.get(dest) or place(dest)
     data["region"] = match.get("region", "")
     data["country_abbreviation"] = match.get("country_abbreviation", "")
     data["country"] = match.get("country", "")

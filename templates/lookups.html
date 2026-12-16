@@ -4,6 +4,14 @@
 <h1>Destination lookup</h1>
 <p class="muted">Maps the Tango <b>Destination country</b> value to Region, Country Abbreviation and Country.
   Country Code is taken from the abbreviation. Saving recalculates every task.</p>
+<p class="muted">Airport and city codes (SIN, NRT, CGK, TPE, PVG…), country codes (SG, SGP) and country names are
+  recognised <b>automatically</b> with regions APAC, EMEA, NAMER and LATAM. Add a row here only to use a different
+  value, or for a destination that is not recognised. A row here always wins.</p>
+{% if unknown %}
+<section class="card"><h2>Destinations in tasks that are not recognised</h2>
+  <p class="hint">Region, Country Abbreviation, Country and Country Code stay empty for these until you add them below:
+    <b>{{ unknown|join(', ') }}</b></p></section>
+{% endif %}
 <section class="card">
   <form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">

@@ -122,6 +122,7 @@ main > table { border: 1px solid var(--line); border-radius: var(--radius); over
 .card.narrow input { width: 100%; }
 .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; border: 1px solid; }
 .flash.error { background: #fdf0f0; border-color: #f1c0c0; color: #8a1010; }
+.flash.warn { background: #fff6ec; border-color: #f3cf9f; color: #7a3d00; }
 .flash.success { background: var(--tint); border-color: #c9dcef; color: var(--navy); }
 
 input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #cfd6df; border-radius: 7px; background: #fff; color: var(--ink); }

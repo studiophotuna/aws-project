@@ -46,7 +46,14 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
     import uses are kept. Uploads up to 400 MB are accepted; start the tool with `MAX_UPLOAD_MB=600` (for example) to raise it.
   - If a data sheet was saved empty (its rows refresh from a connection when Excel opens it), the rows kept with its pivot
     table are used instead.
+- **Region / Country Abbreviation / Country / Country Code** fill from the Destination country. Tango gives airport or
+  city codes (SIN, NRT, CGK, TPE, PVG…); these, ISO country codes and country names are recognised by the built-in
+  table in `places.py` (regions APAC, EMEA, NAMER, LATAM). A row on the Destination lookup page always wins, and that
+  page lists destinations in tasks that are not recognised. BWC fills from the Billing Window Close Date (Billing CT
+  report); PIC, WL Date and Week fill when a task is allocated.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
+  After the import it warns about columns the previous tracker file had that this one doesn't, and lists headers it
+  did not recognise.
 - **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, destination lookup), recent activity, upcoming BWC closings and latest updated tasks.
 - **Announcements** (Admin and Team Lead, in the menu under General): post a title, short message, optional link, colour (navy, blue or orange for important) and an optional *show until* date. The three newest live announcements appear as a banner strip on everyone's Home page.
 - **Billed - Approved lock**: once a task's Coupa Status is *Billed - Approved*, only an Admin or Team Lead can change it. Other roles see it read only, and task lists show a lock icon next to the STT.

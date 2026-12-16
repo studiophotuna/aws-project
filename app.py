@@ -33,6 +33,7 @@ from sources import EXCEL_TYPES, find_header, read_sheets
 from sources import to_rows as rows_from_sheets
 from sources import hkey as hkey_
 from sources import nice_name
+from places import place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
 from models import ROLES, Announcement, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
@@ -83,6 +84,14 @@ def create_app(test_config=None):
             # Posting Month is now the month number, as in the tracker.
             if d.get("posting_month") in MONTHS:
                 t.data = {**d, "posting_month": str(MONTHS.index(d["posting_month"]) + 1)}
+        # Refresh calculated columns (e.g. after the built-in airport/country table was added)
+        lookup = DestinationLookup.as_dict()
+        for t in Task.query.all():
+            d = dict(t.data or {})
+            before = dict(d)
+            apply_formulas(d, lookup)
+            if d != before:
+                t.data = d
         removed = remove_duplicate_stts()
         if removed:
             print(f"Removed {removed} duplicate task(s) with an STT already used by an earlier task.")
@@ -699,6 +708,21 @@ def register_routes(app):
             except Exception as e:  # noqa: BLE001 - show any parse error to the user
                 flash(f"Could not read file: {e}", "error")
                 return redirect(url_for("import_tasks"))
+            # Template changes: columns the previous tracker file had that this one doesn't, and headers not recognised
+            heads = [str(h).strip() for h in (rows[0].keys() if rows else []) if str(h or "").strip()]
+            found = {HEADER_MAP[_norm(h)] for h in heads if HEADER_MAP.get(_norm(h))}
+            unknown_heads = [h for h in heads if not HEADER_MAP.get(_norm(h))]
+            prev = db.session.get(SourceHeaders, "tracker")
+            had = set(prev.keys if prev else [])
+            gone = [f["label"] for f in FIELDS if f["key"] in had and f["key"] not in found]  # in tracker order
+            template_notes = []
+            if gone:
+                template_notes.append("Not in this file (the previous tracker file had them, so they were not imported): "
+                                      + ", ".join(gone) + ".")
+            if unknown_heads:
+                template_notes.append("Columns not recognised and ignored: " + ", ".join(unknown_heads[:30])
+                                      + (" …" if len(unknown_heads) > 30 else "")
+                                      + ". If one was renamed, give it the tracker column name and upload again.")
             match_on = request.form.get("match_on", "")  # update existing tasks by this key
             created = updated = skipped = 0
             errors = []
@@ -740,12 +764,17 @@ def register_routes(app):
                         db.session.flush()
                         db.session.refresh(task)
                         recalc(task)
+            for note in template_notes:
+                flash(note, "warn")
             if errors:
                 db.session.rollback()
                 for e in errors[:20]:
                     flash(e, "error")
                 flash("Nothing was imported - fix the rows above and upload again.", "error")
             else:
+                row = prev or SourceHeaders(source="tracker")
+                row.keys = sorted(found)
+                db.session.add(row)
                 db.session.commit()
                 flash(f"Import done: {created} created, {updated} updated"
                       + (f", {skipped} duplicate STT row(s) left out (the first entered is kept)." if skipped else "."),
@@ -996,7 +1025,12 @@ def register_routes(app):
             db.session.commit()
             flash("Lookup table updated.", "success")
             return redirect(url_for("lookups"))
-        return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all())
+        lookup = DestinationLookup.as_dict()
+        unknown = sorted({(t.data or {}).get("destination_country", "").strip() for t in Task.query.all()}
+                         - {""}, key=str.upper)
+        unknown = [d for d in unknown if d.upper() not in lookup and not place(d)]
+        return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all(),
+                               unknown=unknown)
 
     @app.errorhandler(413)
     def too_large(_e):

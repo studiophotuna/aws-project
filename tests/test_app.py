@@ -524,3 +524,36 @@ def test_upload_over_limit_explains(tmp_path):
     r = c.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"x" * 5000), "big.xlsx")},
                content_type="multipart/form-data", follow_redirects=True)
     assert b"larger than the upload limit" in r.data and b"MAX_UPLOAD_MB" in r.data
+
+
+def test_tracker_import_warns_about_missing_and_unknown_columns(client):
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    first = "HAWB,STT,Project ID,GBS Comment\nHAWB701,STT-701,PRJ-1,ok\n"
+    r = client.post("/import", data={"csrf": t, "file": (io.BytesIO(first.encode()), "t1.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"1 created" in r.data and b"flash warn" not in r.data          # first file: nothing to compare with
+    second = "HAWB,STT,Projekt Nr\nHAWB702,STT-702,PRJ-2\n"
+    r = client.post("/import", data={"csrf": t, "file": (io.BytesIO(second.encode()), "t2.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert "1 created" in page
+    assert "Not in this file (the previous tracker file had them, so they were not imported): GBS Comment, Project ID." in page
+    assert "Columns not recognised and ignored: Projekt Nr." in page
+
+
+def test_destination_codes_fill_region_and_country(client):
+    """Tango gives airport codes (SIN, NRT...): Region, Country Abbreviation, Country and Country Code fill
+    without a lookup row; a Destination lookup row still wins."""
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB801", "stt": "801", "destination_country": "NRT"})
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB802", "stt": "802", "destination_country": "XQZ"})
+    with client.application.app_context():
+        d = Task.query.filter(Task.data["stt"].as_string() == "801").first().data
+        assert (d["region"], d["country_abbreviation"], d["country"], d["country_code"]) == ("APAC", "JP", "Japan", "JP")
+    assert "XQZ" in client.get("/lookups").get_data(as_text=True)           # listed as not recognised
+    client.post("/lookups", data={"csrf": t, "destination": "NRT", "region": "North Asia", "country_abbreviation": "JP",
+                                  "country": "Japan"})
+    with client.application.app_context():
+        assert Task.query.filter(Task.data["stt"].as_string() == "801").first().data["region"] == "North Asia"
