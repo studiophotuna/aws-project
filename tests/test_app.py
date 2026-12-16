@@ -505,12 +505,13 @@ def test_report_template_changes(client):
     assert b"&#39;bill of lading&#39;" in r.data and b"Column names" in r.data  # not recognised yet
     page = client.get("/import/columns").get_data(as_text=True)
     assert 'name="alias_billoflading"' in page and "Billing Rejection Reason" in page
+    assert "<b>Asset ID - CNU</b>" in page and "<b>Bill of Lading</b>" in page
     client.post("/import/columns", data={"csrf": t, "source": "coupa", "alias_billoflading": "BOL, B/L"})
     assert 'value="BOL, B/L"' in client.get("/import/columns").get_data(as_text=True)
     page = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     assert "Billed - Approved" in page
-    assert "Column &#39;Dispute reason&#39; is not in this file" in page
+    assert "Column &#39;Dispute Reason&#39; is not in this file" in page
     assert "Inv month" not in page  # never in Coupa files here, so no warning
 
 

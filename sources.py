@@ -337,6 +337,21 @@ def set_aliases(rows):
             HEADER_ALIASES.setdefault(kind, {})[hkey(alias)] = hkey(canonical)
 
 
+COL_ACRONYMS = set("SG AWS STT HAWB HBL CNU ID CTN CID XRE PUP FUP CT GBS POD ATH SPC RIW BWC SBI".split())
+
+
+def nice_name(name):
+    """'asset id - cnu' -> 'Asset ID - CNU' (built-in names are stored in lower case)."""
+    def word(m):
+        w, i = m.group(0), m.start()
+        if w.upper() in COL_ACRONYMS:
+            return w.upper()
+        if i and w.lower() in ("of", "by", "to", "and", "or"):
+            return w
+        return w[:1].upper() + w[1:] if i == 0 or name[i - 1] in " (/-" else w
+    return re.sub(r"[A-Za-z]+", word, name)
+
+
 def column_list(kind):
     """[(built-in name, tool field or None, needed to recognise the file, other built-in names)] for the
     Column names page: one row per tool field (columns only used for matching get their own row)."""
@@ -398,7 +413,7 @@ def missing_columns(heads, kind, previous):
     for name, field, _, others in column_list(kind):
         keys = {hkey(n) for n in [name] + list(others)}
         if keys & previous and not keys & heads:
-            out.append(name[:1].upper() + name[1:])
+            out.append(nice_name(name))
     return out
 
 

@@ -351,3 +351,5 @@ a.banner:hover { filter: brightness(1.06); }
 .source-stats .warn b { color: var(--orange); }
 .source-summary details summary { cursor: pointer; font-size: 13px; }
 .source-summary details ul { max-height: 260px; overflow: auto; padding-left: 18px; }
+
+.col-tag { display: inline-block; margin-left: 6px; font-weight: 500; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; white-space: nowrap; }

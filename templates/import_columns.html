@@ -22,8 +22,8 @@
       <tbody>
       {% for name, key, field, match, saved, others in cols %}
         <tr>
-          <td><b>{{ name[:1]|upper ~ name[1:] }}</b>{% if match %} <span class="tag">needed to recognise the file</span>{% endif %}
-            {% if others %}<div class="hint">also read: {{ others|join(', ') }}</div>{% endif %}</td>
+          <td><b>{{ name|nice }}</b>{% if match %} <span class="col-tag">needed to recognise the file</span>{% endif %}
+            {% if others %}<div class="hint">also read: {{ others|map('nice')|join(', ') }}</div>{% endif %}</td>
           <td>{{ field or 'Used to match tasks' }}</td>
           <td><input name="alias_{{ key }}" value="{{ saved }}" placeholder="e.g. new header name" style="width:100%"></td>
         </tr>

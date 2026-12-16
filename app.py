@@ -32,6 +32,7 @@ from sources import detect as detect_source
 from sources import EXCEL_TYPES, find_header, read_sheets
 from sources import to_rows as rows_from_sheets
 from sources import hkey as hkey_
+from sources import nice_name
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
 from models import ROLES, Announcement, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
@@ -826,6 +827,8 @@ def register_routes(app):
 
     def _load_aliases():
         set_aliases([(a.source, a.canonical, a.alias) for a in ColumnAlias.query.all()])
+
+    app.jinja_env.filters["nice"] = nice_name
 
     @app.route("/import/columns", methods=["GET", "POST"])
     @login_required
