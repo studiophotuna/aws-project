@@ -2,6 +2,7 @@
 import csv
 import re
 import io
+import json
 import os
 import pickle
 import secrets
@@ -30,7 +31,9 @@ from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_i
 from sources import detect as detect_source
 from sources import EXCEL_TYPES, find_header, read_sheets
 from sources import to_rows as rows_from_sheets
-from models import ROLES, Announcement, AuditLog, DestinationLookup, Task, User, db
+from sources import hkey as hkey_
+from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
+from models import ROLES, Announcement, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
 
@@ -42,7 +45,8 @@ def create_app(test_config=None):
         SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///aws_project.db"),
         # Several people at once: wait up to 30 s for another save to finish instead of failing.
         SQLALCHEMY_ENGINE_OPTIONS={"connect_args": {"timeout": 30}},
-        MAX_CONTENT_LENGTH=20 * 1024 * 1024,
+        # Coupa exports can be large (an 84 MB file holds ~360,000 invoices); raise with MAX_UPLOAD_MB if needed
+        MAX_CONTENT_LENGTH=int(os.environ.get("MAX_UPLOAD_MB", 400)) * 1024 * 1024,
     )
     if test_config:
         app.config.update(test_config)
@@ -766,6 +770,7 @@ def register_routes(app):
     @login_required
     def import_sources():
         lead_required()
+        _load_aliases()
         _clean_uploads(_uploads_dir())
         token = secrets.token_hex(8)
         folder = _uploads_dir(token)
@@ -792,10 +797,14 @@ def register_routes(app):
                     target = other  # a file put in the wrong box: read it as the report it is
                     flash(f"{f.filename} looks like the {SOURCES[other]['label']}, so it was read as that.", "success")
             try:
-                files[target] = rows_from_sheets(sheets, SOURCES[target]["needs"])
+                files[target] = rows_from_sheets(sheets, SOURCES[target]["needs"], used_columns(target))
+                heads = header_keys(sheets, target)
+                files.setdefault("_heads", {})[target] = heads
+                files.setdefault("_missing", {})[target] = missing_columns(heads, target, _last_headers().get(target))
                 names[target] = f.filename
             except ValueError as e:
-                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box?")
+                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box? "
+                                "If the report renamed a column, add the new name on Import > Column names.")
         if problems or not files:
             for p in problems or ["Choose at least one file: Tango landing page, Coupa report or Billing CT report."]:
                 flash(p, "error")
@@ -811,6 +820,46 @@ def register_routes(app):
         db.session.rollback()  # preview only - nothing is saved until Apply
         return page
 
+    def _last_headers():
+        """Header keys of the last applied file of each report, to spot template changes."""
+        return {h.source: h.keys or [] for h in SourceHeaders.query.all()}
+
+    def _load_aliases():
+        set_aliases([(a.source, a.canonical, a.alias) for a in ColumnAlias.query.all()])
+
+    @app.route("/import/columns", methods=["GET", "POST"])
+    @login_required
+    def import_columns():
+        """Admin / Team Lead: other names for report columns, for when a report template changes."""
+        lead_required()
+        if request.method == "POST":
+            kind = request.form.get("source", "")
+            if kind not in SOURCES:
+                abort(400)
+            built_in = {hkey_(h): h for h, _, _, _ in column_list(kind)}
+            ColumnAlias.query.filter_by(source=kind).delete()
+            added = 0
+            for key, canonical in built_in.items():
+                for alias in re.split(r"[,\n;]", request.form.get("alias_" + key, "")):
+                    alias = " ".join(alias.split())
+                    if alias and hkey_(alias) != key:
+                        db.session.add(ColumnAlias(source=kind, canonical=canonical, alias=alias,
+                                                   created_by_id=current_user.id))
+                        added += 1
+            db.session.commit()
+            flash(f"{SOURCES[kind]['label']}: {added} other column name(s) saved. They are used from the next import.",
+                  "success")
+            return redirect(url_for("import_columns") + "#" + kind)
+        saved = {}
+        for a in ColumnAlias.query.order_by(ColumnAlias.id).all():
+            saved.setdefault((a.source, hkey_(a.canonical)), []).append(a.alias)
+        field_labels = {f["key"]: f["label"] for f in FIELDS}
+        groups = [(kind, src, [(h, hkey_(h), field_labels.get(field, field) if field else None, match,
+                                ", ".join(saved.get((kind, hkey_(h)), [])), others)
+                               for h, field, match, others in column_list(kind)])
+                  for kind, src in SOURCES.items()]
+        return render_template("import_columns.html", groups=groups)
+
     @app.route("/import/sources/apply", methods=["POST"])
     @login_required
     def import_sources_apply():
@@ -819,7 +868,14 @@ def register_routes(app):
         if not re.fullmatch(r"[0-9a-f]{16}", token) or not os.path.exists(os.path.join(_uploads_dir(token), "parsed.pickle")):
             flash("This preview has expired - upload the files again.", "error")
             return redirect(url_for("import_tasks"))
-        reports, changes, new_ids = _run_sources(_load_sources(token))
+        _load_aliases()
+        files = _load_sources(token)
+        reports, changes, new_ids = _run_sources(files)
+        db.session.commit()
+        for kind, keys in (files.get("_heads") or {}).items():
+            row = db.session.get(SourceHeaders, kind) or SourceHeaders(source=kind)
+            row.keys = keys
+            db.session.add(row)
         db.session.commit()
         shutil.rmtree(_uploads_dir(token), ignore_errors=True)
         for r in reports:
@@ -938,6 +994,12 @@ def register_routes(app):
             flash("Lookup table updated.", "success")
             return redirect(url_for("lookups"))
         return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all())
+
+    @app.errorhandler(413)
+    def too_large(_e):
+        flash(f"The file is larger than the upload limit ({app.config['MAX_CONTENT_LENGTH'] // 1048576} MB). "
+              "Set MAX_UPLOAD_MB to a higher number before starting the tool, or save a smaller copy of the file.", "error")
+        return redirect(url_for("import_tasks"))
 
     @app.errorhandler(403)
     def forbidden(_e):

@@ -126,7 +126,7 @@ def month_number(value):
         return str(MONTH_NAMES.index(v[:3]) + 1)
     if v.isdigit() and 1 <= int(v) <= 12:
         return str(int(v))
-    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})|(\d{1,2})[-/.](\d{4})|\d{1,2}[-/.](\d{1,2})[-/.]\d{4}|20\d\d(\d\d)", v)
+    m = re.fullmatch(r"(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2}(?:[ T].*)?)?|(\d{1,2})[-/.](\d{4})|\d{1,2}[-/.](\d{1,2})[-/.]\d{4}|20\d\d(\d\d)", v)
     if m:
         n = int(next(g for g in (m.group(2), m.group(3), m.group(5), m.group(6)) if g))
         if 1 <= n <= 12:
@@ -324,12 +324,49 @@ def seen(sheets):
     return "; ".join(parts) or "no sheets with data"
 
 
+# Other names for the built-in columns, set on the Import > Column names page (loaded before each import):
+# {kind: {header key of the name in the file: header key of the built-in name}}
+HEADER_ALIASES = {}
+
+
+def set_aliases(rows):
+    """rows: [(source, built-in name, name in file)]."""
+    HEADER_ALIASES.clear()
+    for kind, canonical, alias in rows:
+        if hkey(alias):
+            HEADER_ALIASES.setdefault(kind, {})[hkey(alias)] = hkey(canonical)
+
+
+def column_list(kind):
+    """[(built-in name, tool field or None, needed to recognise the file, other built-in names)] for the
+    Column names page: one row per tool field (columns only used for matching get their own row)."""
+    src, rows, by_field = SOURCES[kind], [], {}
+    for h in list(src["needs"]) + list(src["map"]):
+        field = src["map"].get(h)
+        row = by_field.get(field) if field else next((r for r in rows if hkey(r[0]) == hkey(h)), None)
+        if row is None:
+            row = [h, field, False, []]
+            rows.append(row)
+            if field:
+                by_field[field] = row
+        elif hkey(h) != hkey(row[0]) and h not in row[3]:
+            row[3].append(h)
+        row[2] = row[2] or h in src["needs"]
+    return [tuple(r) for r in rows]
+
+
+def _kind_of(needs):
+    return next((k for k, v in SOURCES.items() if list(v["needs"]) == list(needs)), None)
+
+
 def find_header(sheets, needs):
-    """(sheet index, row index, header keys) of the first row that has all the report's key columns."""
+    """(sheet index, row index, header keys) of the first row that has all the report's key columns.
+    Header names set on the Column names page are read as the built-in name."""
     want = [hkey(n) for n in needs]
+    aliases = HEADER_ALIASES.get(_kind_of(needs), {})
     for si, (_, rows) in enumerate(sheets):
         for i, (_, cells) in enumerate(rows[:HEADER_ROWS]):
-            heads = [hkey(h) for h in cells]
+            heads = [aliases.get(hkey(h), hkey(h)) for h in cells]
             if all(w in heads for w in want):
                 return si, i, heads
     return None
@@ -340,14 +377,41 @@ def detect(sheets):
     return next((k for k in ("coupa", "billing_ct", "tango") if find_header(sheets, SOURCES[k]["needs"])), None)
 
 
-def to_rows(sheets, needs):
-    """Data rows under the header as {header key: value, "_row": row number}."""
+def used_columns(kind):
+    """Header keys the import reads for this report (key columns + mapped columns); others are dropped early,
+    so a large report (e.g. 360,000 Coupa rows x 46 columns) stays quick and small."""
+    src = SOURCES[kind]
+    return {hkey(h) for h in list(src["needs"]) + list(src["map"])}
+
+
+def header_keys(sheets, kind):
+    """Header keys of the report's header row (built-in names after Column names), or []."""
+    found = find_header(sheets, SOURCES[kind]["needs"])
+    return sorted({h for h in found[2] if h}) if found else []
+
+
+def missing_columns(heads, kind, previous):
+    """Columns the import uses that the previous file of this report had and this file does not
+    (the report template changed), one label per tool field. No warning on the first import."""
+    heads, previous = set(heads), set(previous or [])
+    out = []
+    for name, field, _, others in column_list(kind):
+        keys = {hkey(n) for n in [name] + list(others)}
+        if keys & previous and not keys & heads:
+            out.append(name[:1].upper() + name[1:])
+    return out
+
+
+def to_rows(sheets, needs, keep=None):
+    """Data rows under the header as {header key: value, "_row": row number}. keep: header keys to keep."""
     found = find_header(sheets, needs)
     if not found:
         raise ValueError("the columns " + ", ".join(f"'{n}'" for n in needs) + f" were not found in the first "
                          f"{HEADER_ROWS} rows of any sheet (spaces, capitals and punctuation are ignored). "
                          f"What the import saw: {seen(sheets)}")
     si, i, heads = found
+    if keep is not None:
+        heads = [h if h in keep else "" for h in heads]
     out = []
     for rn, cells in sheets[si][1][i + 1:]:
         d = {"_row": rn}
@@ -527,4 +591,8 @@ def run_import(files, user, helpers):
             if k not in ("updated_as_of", "pic", "week", "bwc", "country_code", "region", "country",
                          "country_abbreviation") and (old.get(k) or "") != (v or ""):
                 changes.append((t, k, old.get(k) or "", v or ""))
+    for rep in reports:  # report template changed: say which expected columns were not in the file
+        for label in files.get("_missing", {}).get(rep.kind, []):
+            rep.note(None, f"Column '{label}' is not in this file, so it was not imported. If the report renamed it, "
+                           f"add the new name on Import > Column names.")
     return reports, changes, sorted(new_ids)

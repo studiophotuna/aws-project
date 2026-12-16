@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Column names{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Column names</h1>
+    <p class="hint">The import finds each column by its header name, wherever it is in the file. Capitals, spaces and
+      punctuation don't matter, columns can move, extra columns are ignored and the header row may be anywhere in the
+      first 30 rows of any sheet. When a report <b>renames</b> a column, type the new name here (several names: separate
+      them with commas). The preview also lists any expected column that a file no longer has.</p>
+  </div>
+  <a class="btn" href="{{ url_for('import_tasks') }}">Back to Import</a>
+</div>
+{% for kind, src, cols in groups %}
+<section class="card" id="{{ kind }}">
+  <h2>{{ src.label }}</h2>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="source" value="{{ kind }}">
+    <table>
+      <thead><tr><th>Built-in column name</th><th>Fills in the tool</th><th>Other names in the file</th></tr></thead>
+      <tbody>
+      {% for name, key, field, match, saved, others in cols %}
+        <tr>
+          <td><b>{{ name[:1]|upper ~ name[1:] }}</b>{% if match %} <span class="tag">needed to recognise the file</span>{% endif %}
+            {% if others %}<div class="hint">also read: {{ others|join(', ') }}</div>{% endif %}</td>
+          <td>{{ field or 'Used to match tasks' }}</td>
+          <td><input name="alias_{{ key }}" value="{{ saved }}" placeholder="e.g. new header name" style="width:100%"></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="report-actions"><button class="primary">Save {{ src.label }} names</button></div>
+  </form>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,4 +1,5 @@
 import io
+import pickle
 import os
 import re
 
@@ -470,3 +471,55 @@ def test_coupa_rows_saved_only_in_pivot_table(client):
     only_empty = sources.Sheets(sheets[:2])
     only_empty.notes = sheets.notes
     assert "Paste Values into a new workbook" in sources.seen(only_empty)
+
+
+def test_report_template_changes(client):
+    """Coupa renames 'Bill of Lading' and drops 'Dispute Reason': the file is recognised once the new name is
+    added on Column names, and the preview says which column is gone. Columns the import doesn't use are dropped."""
+    from openpyxl import Workbook
+    import sources
+
+    def coupa(headers, row):
+        wb = Workbook()
+        wb.active.append(headers)
+        wb.active.append(row)
+        out = io.BytesIO()
+        wb.save(out)
+        out.seek(0)
+        return out
+
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB300", "stt": "300"})
+    first = coupa(["Invoice #", "Status", "Bill of Lading", "Dispute Reason", "Extra column"],
+                  ["SG300", "Disputed", "HAWB300-1", "Rate", "x"])
+    page = client.post("/import/sources", data={"csrf": t, "coupa": (first, "c1.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    pickled = pickle.load(open(os.path.join(client.application.instance_path, "uploads", token, "parsed.pickle"), "rb"))
+    assert not any(sources.hkey("Extra column") in r for r in pickled["coupa"])  # unused columns not kept
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    renamed = lambda: coupa(["Invoice #", "Status", "BOL"], ["SG300", "Approved", "HAWB300-1"])
+    r = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"&#39;bill of lading&#39;" in r.data and b"Column names" in r.data  # not recognised yet
+    page = client.get("/import/columns").get_data(as_text=True)
+    assert 'name="alias_billoflading"' in page and "Billing Rejection Reason" in page
+    client.post("/import/columns", data={"csrf": t, "source": "coupa", "alias_billoflading": "BOL, B/L"})
+    assert 'value="BOL, B/L"' in client.get("/import/columns").get_data(as_text=True)
+    page = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Billed - Approved" in page
+    assert "Column &#39;Dispute reason&#39; is not in this file" in page
+    assert "Inv month" not in page  # never in Coupa files here, so no warning
+
+
+def test_upload_over_limit_explains(tmp_path):
+    app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/t.db", "SECRET_KEY": "x",
+                      "MAX_CONTENT_LENGTH": 1024})
+    c = app.test_client()
+    login(c, "admin", "ChangeMe123!")
+    t = csrf(c, "/import")
+    r = c.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"x" * 5000), "big.xlsx")},
+               content_type="multipart/form-data", follow_redirects=True)
+    assert b"larger than the upload limit" in r.data and b"MAX_UPLOAD_MB" in r.data

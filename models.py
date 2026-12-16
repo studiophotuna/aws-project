@@ -125,3 +125,23 @@ class DestinationLookup(db.Model):
         return {r.destination.strip().upper(): {
             "region": r.region, "country_abbreviation": r.country_abbreviation,
             "country": r.country} for r in cls.query.all()}
+
+
+class ColumnAlias(db.Model):
+    """Another name a source report uses for one of the columns the import reads
+    (the report template changed, e.g. Coupa renamed 'Bill of Lading' to 'BOL')."""
+    id = db.Column(db.Integer, primary_key=True)
+    source = db.Column(db.String(20), nullable=False)     # tango / coupa / billing_ct
+    canonical = db.Column(db.String(80), nullable=False)  # the built-in column name, as in sources.py
+    alias = db.Column(db.String(120), nullable=False)     # the name in the file now
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+
+    created_by = db.relationship("User")
+
+
+class SourceHeaders(db.Model):
+    """Header row of the last applied file of each source report, to spot template changes."""
+    source = db.Column(db.String(20), primary_key=True)
+    keys = db.Column(db.JSON, default=list)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

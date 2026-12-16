@@ -38,6 +38,14 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
      ("Country-Doc#" fills Supplier Voucher). Its shifted columns
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
   Upload any one, two or all three. The column mappings are at the top of `sources.py`.
+  - **When a report's template changes**: columns are found by header name (capitals, spaces and punctuation ignored),
+    so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change. If a column is
+    **renamed**, an Admin or Team Lead types the new name on **Import > Column names**; no code change is needed. The
+    preview warns when a column that the previous file of that report had is missing.
+  - **Large files**: the monthly Coupa export (~360,000 rows, 84 MB) previews in about 15 seconds; only the columns the
+    import uses are kept. Uploads up to 400 MB are accepted; start the tool with `MAX_UPLOAD_MB=600` (for example) to raise it.
+  - If a data sheet was saved empty (its rows refresh from a connection when Excel opens it), the rows kept with its pivot
+    table are used instead.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
 - **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, destination lookup), recent activity, upcoming BWC closings and latest updated tasks.
 - **Announcements** (Admin and Team Lead, in the menu under General): post a title, short message, optional link, colour (navy, blue or orange for important) and an optional *show until* date. The three newest live announcements appear as a banner strip on everyone's Home page.

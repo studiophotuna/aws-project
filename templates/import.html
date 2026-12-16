@@ -6,6 +6,7 @@
     <h1>Import</h1>
     <p class="hint">Upload the source reports. You get a preview first, and nothing is saved until you click <b>Apply</b>.</p>
   </div>
+  <a class="btn" href="{{ url_for('import_columns') }}">Column names</a>
 </div>
 
 <section class="card">
@@ -21,7 +22,8 @@
     {% endfor %}
     <p class="hint">Upload one, two or all three. They are read in this order: Tango creates tasks, Coupa updates them,
       then Billing CT fills what is still empty. You can also upload Coupa or Billing CT on its own later to update existing tasks.
-      A file put in the wrong box is recognised from its columns and read as the right report.</p>
+      A file put in the wrong box is recognised from its columns and read as the right report.
+      If a report's template changes (a column renamed), add the new name on <a href="{{ url_for('import_columns') }}">Column names</a>.</p>
     <div class="report-actions"><button class="primary">Preview import</button></div>
   </form>
 
