@@ -13,7 +13,7 @@ from datetime import date, datetime
 
 from sqlalchemy import event
 
-from flask import (Flask, abort, flash, redirect, render_template, request,
+from flask import (Flask, abort, flash, jsonify, redirect, render_template, request,
                    send_file, session, url_for)
 from flask_login import (LoginManager, current_user, login_required,
                          login_user, logout_user)
@@ -26,7 +26,7 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
-from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, fmt_date, parse_date, set_bwc_rule
+from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
 from sources import detect as detect_source
 from sources import EXCEL_TYPES, find_header, read_sheets
@@ -1099,7 +1099,13 @@ def register_routes(app):
             return redirect(url_for("users"))
         return render_template("users.html", users=User.query.order_by(User.username).all())
 
-    # ---- destination lookup
+    # ---- location lookup (origin and destination)
+    @app.route("/lookups/find")
+    @login_required
+    def lookup_find():
+        q = request.args.get("q", "")
+        return jsonify(find_location(q, DestinationLookup.as_dict()) or {})
+
     @app.route("/lookups", methods=["GET", "POST"])
     @login_required
     def lookups():
@@ -1111,7 +1117,7 @@ def register_routes(app):
             else:
                 dest = request.form.get("destination", "").strip()
                 if not dest:
-                    flash("Destination is required.", "error")
+                    flash("Location is required.", "error")
                     return redirect(url_for("lookups"))
                 row = DestinationLookup.query.filter(db.func.upper(DestinationLookup.destination) == dest.upper()).first() \
                     or DestinationLookup(destination=dest)
@@ -1126,8 +1132,8 @@ def register_routes(app):
             flash("Lookup table updated.", "success")
             return redirect(url_for("lookups"))
         lookup = DestinationLookup.as_dict()
-        unknown = sorted({(t.data or {}).get("destination_country", "").strip() for t in Task.query.all()}
-                         - {""}, key=str.upper)
+        unknown = sorted({(t.data or {}).get(k, "").strip() for t in Task.query.all()
+                          for k in ("origin_country", "destination_country")} - {""}, key=str.upper)
         unknown = [d for d in unknown if d.upper() not in lookup and not place(d)]
         return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all(),
                                unknown=unknown)

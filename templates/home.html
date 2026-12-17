@@ -56,9 +56,9 @@
     </form>
   </section>
   <section class="card tool">
-    <h2>{{ icon('pin') }} Destination lookup</h2>
-    <form id="tool-dest" class="tool-form" novalidate>
-      <label><input name="d" aria-label="Destination" placeholder="e.g. Singapore" list="dest-list" autocomplete="off"></label>
+    <h2>{{ icon('pin') }} Location lookup</h2>
+    <form id="tool-dest" class="tool-form" novalidate data-find="{{ url_for('lookup_find') }}">
+      <label><input name="d" aria-label="Origin or destination" placeholder="e.g. Singapore or SIN" list="dest-list" autocomplete="off"></label>
       <datalist id="dest-list">{% for k in lookup %}<option value="{{ k.title() }}">{% endfor %}</datalist>
       <button>Show region</button>
       <p class="tool-out" id="out-dest" hidden></p>

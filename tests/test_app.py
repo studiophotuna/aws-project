@@ -560,6 +560,31 @@ def test_destination_codes_fill_region_and_country(client):
         assert Task.query.filter(Task.data["stt"].as_string() == "801").first().data["region"] == "North Asia"
 
 
+def test_location_lookup_applies_to_origin(client):
+    """The same Location lookup fills Origin Region / Abbreviation / Country Name from Origin country,
+    lists unknown origins, and the export has the three origin columns after Coupa Comments."""
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB811", "stt": "811", "origin_country": "PVG",
+                                    "destination_country": "SIN"})
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB812", "stt": "812", "origin_country": "QQO"})
+    with client.application.app_context():
+        d = Task.query.filter(Task.data["stt"].as_string() == "811").first().data
+        assert (d["origin_region"], d["origin_country_abbreviation"], d["origin_country_name"]) == ("APAC", "CN", "China")
+        assert d["country"] == "Singapore"
+    page = client.get("/lookups").get_data(as_text=True)
+    assert "Location lookup" in page and "QQO" in page
+    client.post("/lookups", data={"csrf": t, "destination": "QQO", "region": "EMEA", "country_abbreviation": "DE",
+                                  "country": "Germany"})
+    with client.application.app_context():
+        assert Task.query.filter(Task.data["stt"].as_string() == "812").first().data["origin_country_name"] == "Germany"
+    assert client.get("/lookups/find?q=nrt").get_json()["country"] == "Japan"
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(client.get("/export").data))
+    heads = [c.value for c in wb.active[2]]
+    assert heads[-4:] == ["Coupa Comments", "Origin Region", "Origin Country Abbreviation", "Origin Country Name"]
+
+
 def _xlsx_rows(rows):
     from openpyxl import Workbook
     wb = Workbook()

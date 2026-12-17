@@ -10,21 +10,22 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | Work on own tasks, download own reports | ✓ | ✓ | ✓ | ✓ |
 | Allocate tasks to Associates (unassigned tasks and tasks held by Associates) | ✓ | ✓ | ✓ | |
 | See all tasks, allocate, create/import tasks, edit Tango columns | ✓ | ✓ | | |
-| Manage users and destination lookup, delete tasks | ✓ | | | |
+| Manage users and location lookup, delete tasks | ✓ | | | |
 
 - **Task allocation**: admin ticks tasks, picks a PIC and WL Date, and allocates in bulk. Workload summary per PIC on the dashboard.
 - **Task data entry**: every tracker column, grouped exactly like the spreadsheet header:
 
 | Group | Filled by |
 |---|---|
-| Formulated (BWC, Country Code) | calculated — BWC = the Billing Window Close Date (red when closed, orange when closing within 7 days); Country Code from the destination lookup |
+| Formulated (BWC, Country Code) | calculated — BWC = the Billing Window Close Date (red when closed, orange when closing within 7 days); Country Code from the Location lookup (destination) |
 | Manual update PIC | PIC |
 | Workload allocation (PIC, Week, WL Date) | admin (Week calculated) |
 | Manual updated PIC handling per task | PIC (*Updated as of* stamped automatically on save) |
 | External lookup (Coupa Status, AWS Payment Month) | PIC (drop-downs) |
 | Tango source / Tango Retrieval | imported from Tango CSV/Excel, admin can edit |
 | Billing Window Close Date | imported from its separate file (Import → match on HAWB/Project ID to update existing tasks) |
-| Possible formula based on Destination (Region, Country Abbreviation, Country) | calculated from the Destination lookup table |
+| Possible formula based on Destination (Region, Country Abbreviation, Country) | calculated from the Location lookup table |
+| Possible formula based on Origin (Origin Region, Origin Country Abbreviation, Origin Country Name — added after Coupa Comments) | calculated from the same Location lookup table, using Origin country |
 | Tango Source cannot be downloaded / Manual input only | PIC |
 
 - Dates are entered and shown as **DD/MM/YYYY**.
@@ -50,7 +51,7 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
     table are used instead.
 - **Region / Country Abbreviation / Country / Country Code** fill from the Destination country. Tango gives airport or
   city codes (SIN, NRT, CGK, TPE, PVG…); these, ISO country codes and country names are recognised by the built-in
-  table in `places.py` (regions APAC, EMEA, NAMER, LATAM). A row on the Destination lookup page always wins, and that
+  table in `places.py` (regions APAC, EMEA, NAMER, LATAM). A row on the Location lookup page always wins (for origin and destination), and that
   page lists destinations in tasks that are not recognised. BWC is the Billing Window Close Date (Billing CT
   report); without it BWC is **calculated** from the rule on **Admin > BWC rule** (default: Last POD / ATD + 90 days;
   the start date and number of days can be changed) and the task page shows how each BWC was worked out.
@@ -58,7 +59,7 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
   After the import it warns about columns the previous tracker file had that this one doesn't, and lists headers it
   did not recognise.
-- **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, destination lookup), recent activity, upcoming BWC closings and latest updated tasks.
+- **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, location lookup), recent activity, upcoming BWC closings and latest updated tasks.
 - **Announcements** (Admin and Team Lead, in the menu under General): post a title, short message, optional link, colour (navy, blue or orange for important) and an optional *show until* date. The three newest live announcements appear as a banner strip on everyone's Home page.
 - **Billed - Approved lock**: once a task's Coupa Status is *Billed - Approved*, only an Admin or Team Lead can change it. Other roles see it read only, and task lists show a lock icon next to the STT.
 - Layout: top bar with the main action and account menu; an icon rail on the left that opens into a full menu with *Find a page*. Resting the pointer on the rail for 2 seconds also opens it.
@@ -100,7 +101,7 @@ Good to know:
 - If the host's IP address changes after a restart, use the `http://PC-NAME:5000` address, or ask IT for a fixed IP.
 
 **Try it with dummy data:** double-click **`run_demo_windows.bat`** (Windows) or run **`./run_demo_mac_linux.sh`** (Mac/Linux).
-It opens http://localhost:5001 with 30 made-up tasks, 6 users, destination lookups and announcements, kept in a separate `instance/demo.db` — your real data is not touched.
+It opens http://localhost:5001 with 30 made-up tasks, 6 users, location lookups and announcements, kept in a separate `instance/demo.db` — your real data is not touched.
 Log in as `admin` (Admin), `sara` (Team Lead), `jane` (Specialist), `raj`, `mei` or `carlo` (Associates); every demo password is `demo1234`.
 Delete `instance/demo.db` to start the demo again from scratch.
 

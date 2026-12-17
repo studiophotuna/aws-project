@@ -1,21 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Destination lookup{% endblock %}
+{% block title %}Location lookup{% endblock %}
 {% block content %}
-<h1>Destination lookup</h1>
-<p class="muted">Maps the Tango <b>Destination country</b> value to Region, Country Abbreviation and Country.
-  Country Code is taken from the abbreviation. Saving recalculates every task.</p>
+<h1>Location lookup</h1>
+<p class="muted">Maps a Tango <b>Origin country</b> or <b>Destination country</b> value to Region, Country Abbreviation
+  and Country. The same table is used for both. For the destination it fills Region, Country Abbreviation, Country and
+  Country Code; for the origin it fills Origin Region, Origin Country Abbreviation and Origin Country Name.
+  Saving recalculates every task.</p>
 <p class="muted">Airport and city codes (SIN, NRT, CGK, TPE, PVG…), country codes (SG, SGP) and country names are
   recognised <b>automatically</b> with regions APAC, EMEA, NAMER and LATAM. Add a row here only to use a different
-  value, or for a destination that is not recognised. A row here always wins.</p>
+  value, or for a location that is not recognised. A row here always wins.</p>
 {% if unknown %}
-<section class="card"><h2>Destinations in tasks that are not recognised</h2>
-  <p class="hint">Region, Country Abbreviation, Country and Country Code stay empty for these until you add them below:
+<section class="card"><h2>Origins and destinations in tasks that are not recognised</h2>
+  <p class="hint">Their Region, Country Abbreviation and Country stay empty until you add them below:
     <b>{{ unknown|join(', ') }}</b></p></section>
 {% endif %}
 <section class="card">
   <form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label>Destination (as in Tango) <input name="destination" required placeholder="e.g. SINGAPORE"></label>
+    <label>Origin or destination (as in Tango) <input name="destination" required placeholder="e.g. SINGAPORE"></label>
     <label>Region <input name="region" placeholder="e.g. APAC"></label>
     <label>Country Abbreviation <input name="country_abbreviation" placeholder="e.g. SG"></label>
     <label>Country <input name="country" placeholder="e.g. Singapore"></label>
@@ -23,7 +25,7 @@
   </form>
 </section>
 <table>
-  <thead><tr><th>Destination</th><th>Region</th><th>Abbreviation</th><th>Country</th><th></th></tr></thead>
+  <thead><tr><th>Origin or destination</th><th>Region</th><th>Abbreviation</th><th>Country</th><th></th></tr></thead>
   <tbody>{% for r in rows %}
     <tr><td>{{ r.destination }}</td><td>{{ r.region }}</td><td>{{ r.country_abbreviation }}</td><td>{{ r.country }}</td>
       <td><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ r.id }}">

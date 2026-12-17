@@ -34,11 +34,19 @@ def fmt_date(d):
     return d.strftime(DATE_FMT) if d else ""
 
 
-def apply_formulas(data, destination_lookup, today=None):
+def find_location(value, location_lookup):
+    """Region / abbreviation / country for an origin or destination value.
+    The team's Location lookup table wins; otherwise the built-in table reads
+    airport codes (SIN, NRT...), ISO codes and country names."""
+    key = (value or "").strip().upper()
+    return (location_lookup.get(key) or place(key)) if key else {}
+
+
+def apply_formulas(data, location_lookup, today=None):
     """Fill formula fields in `data` (dict of key -> stored value) in place.
 
-    destination_lookup: dict keyed by upper-cased destination country with
-    {"region", "country_abbreviation", "country"}.
+    location_lookup: dict keyed by upper-cased location (origin or destination
+    as in Tango) with {"region", "country_abbreviation", "country"}.
     """
     today = today or date.today()
 
@@ -53,15 +61,18 @@ def apply_formulas(data, destination_lookup, today=None):
     else:
         data["bwc"], data["bwc_basis"] = calculated_bwc(data)
 
-    # Region / Country Abbreviation / Country from the destination lookup table
-    dest = (data.get("destination_country") or "").strip().upper()
-    # The team's lookup table wins; otherwise the built-in table reads airport codes (SIN, NRT...), ISO codes and names
-    match = destination_lookup.get(dest) or place(dest)
+    # Region / Country Abbreviation / Country from the Location lookup, for the destination...
+    match = find_location(data.get("destination_country"), location_lookup)
     data["region"] = match.get("region", "")
     data["country_abbreviation"] = match.get("country_abbreviation", "")
     data["country"] = match.get("country", "")
     # Country Code follows the destination's abbreviation
     data["country_code"] = data["country_abbreviation"]
+    # ...and the same for the origin
+    origin = find_location(data.get("origin_country"), location_lookup)
+    data["origin_region"] = origin.get("region", "")
+    data["origin_country_abbreviation"] = origin.get("country_abbreviation", "")
+    data["origin_country_name"] = origin.get("country", "")
     return data
 
 

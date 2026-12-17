@@ -27,6 +27,7 @@ GROUPS = {
     "tango_source":     {"label": "Tango source",                                 "source": "import"},
     "tango_retrieval":  {"label": "Tango Retrieval",                              "source": "import"},
     "destination":      {"label": "Possible formula based on Destination",        "source": "formula"},
+    "origin":           {"label": "Possible formula based on Origin",             "source": "formula"},
     "manual_only":      {"label": "Tango Source cannot be downloaded / Manual input only", "source": "pic"},
 }
 
@@ -119,6 +120,10 @@ FIELDS = [
     F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number"),
     # Added after the tracker columns: Coupa report "Comments" (shown on the form with Coupa Status)
     F("coupa_comments", "Coupa Comments", "external_lookup", "textarea"),
+    # Added after the tracker columns: the Location lookup applied to Origin country
+    F("origin_region", "Origin Region", "origin", formula=True),
+    F("origin_country_abbreviation", "Origin Country Abbreviation", "origin", formula=True),
+    F("origin_country_name", "Origin Country Name", "origin", formula=True),
 ]
 
 FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
@@ -145,7 +150,8 @@ SHEET_STYLE = {
     "external_band": ("C0E6F5", "000000"),     # Coupa Status, AWS Payment Month
     "main": ("0070C0", "FFFFFF"),
 }
-SHEET_YELLOW = {"tango_module", "file_type", "region", "country_abbreviation", "country", "document_number"}
+SHEET_YELLOW = {"tango_module", "file_type", "region", "country_abbreviation", "country", "document_number",
+                "origin_region", "origin_country_abbreviation", "origin_country_name"}
 SHEET_WIDTHS = {  # column letter -> width, copied from the sample
     "A": 10.1, "B": 13.3, "C": 8.4, "E": 9.0, "F": 7.3, "G": 6.6, "H": 9.1, "K": 11.0, "L": 9.0, "M": 8.4,
     "N": 6.1, "O": 7.4, "P": 17.6, "Q": 8.7, "R": 11.7, "S": 78.1, "T": 198.4, "U": 8.4, "V": 15.0, "W": 8.9,
@@ -153,6 +159,7 @@ SHEET_WIDTHS = {  # column letter -> width, copied from the sample
     "AH": 7.1, "AI": 9.3, "AJ": 9.4, "AK": 9.1, "AM": 9.0, "AO": 10.1, "AP": 14.7, "AQ": 8.3, "AR": 9.0,
     "AT": 9.1, "AU": 9.0, "AW": 8.0, "AY": 11.0, "BA": 9.1, "BB": 8.7, "BD": 8.6,
     "BF": 40.0,  # Coupa Comments (added column)
+    "BG": 9.0, "BH": 9.0, "BI": 14.0,  # Origin Region / Abbreviation / Country Name (added columns)
 }
 
 
@@ -191,7 +198,7 @@ _STEP_DEFS = [
     ("GBS billing", "Invoice and billing status handled by the PIC.", ["pic_task"]),
     ("Coupa & payment", "Coupa status, AWS payment month and Coupa comments.", ["external_lookup"]),
     ("Shipment (Tango)", "Shipment data loaded from Tango, for reference.",
-     ["tango_source", "tango_retrieval", "destination"]),
+     ["tango_source", "tango_retrieval", "destination", "origin"]),
     ("Country invoicing", "Details that cannot be downloaded from Tango.", ["manual_only"]),
 ]
 STEPS = [{"title": t, "hint": h,

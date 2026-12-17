@@ -58,7 +58,9 @@
     const t = new Date(); t.setHours(0, 0, 0, 0); const n = Math.round((d - t) / 864e5);
     out("out-bwc", n < 0 ? `<span class="bwc closed">Closed</span> ${-n} day${n === -1 ? "" : "s"} ago`
       : n <= 7 ? `<span class="bwc soon">Closing within 7 days</span> · ${n} day${n === 1 ? "" : "s"} left` : `<span class="bwc open">Open</span> · ${n} days left`); });
-  on("tool-dest", f => { let data = {}; try { data = JSON.parse(document.getElementById("lookup-data").textContent); } catch (e) {}
-    const r = data[f.elements.d.value.trim().toUpperCase()];
-    out("out-dest", r ? `<b>${esc(r.region)}</b> · ${esc(r.country_abbreviation)} · ${esc(r.country)}` : `<span class="bad-text">Not in the destination lookup</span>`); });
+  on("tool-dest", async f => { let data = {}; try { data = JSON.parse(document.getElementById("lookup-data").textContent); } catch (e) {}
+    const q = f.elements.d.value.trim(); if (!q) return;
+    let r = data[q.toUpperCase()];
+    if (!r && f.dataset.find) { try { const j = await (await fetch(f.dataset.find + "?q=" + encodeURIComponent(q))).json(); if (j && j.country) r = j; } catch (e) {} }
+    out("out-dest", r ? `<b>${esc(r.region)}</b> · ${esc(r.country_abbreviation)} · ${esc(r.country)}` : `<span class="bad-text">Not recognised. Add it on the Location lookup page.</span>`); });
 })();

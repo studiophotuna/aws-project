@@ -7,7 +7,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 db = SQLAlchemy()
 
 # Roles and what each may do. Change permissions here only.
-#   manage: users, destination lookup, delete tasks
+#   manage: users, location lookup, delete tasks
 #   lead:     sees every task, allocates to anyone, creates/imports tasks, edits Tango columns
 #   allocate: may use the Allocate page. Without "lead" this is limited to
 #             unassigned tasks and tasks held by Associates, assigned to Associates.
@@ -113,7 +113,8 @@ class Announcement(db.Model):
 
 
 class DestinationLookup(db.Model):
-    """Destination country -> Region / Country Abbreviation / Country."""
+    """Location lookup: an origin or destination value as in Tango -> Region /
+    Country Abbreviation / Country. (Table name kept from when it was destination only.)"""
     id = db.Column(db.Integer, primary_key=True)
     destination = db.Column(db.String(80), unique=True, nullable=False)
     region = db.Column(db.String(80), default="")
