@@ -36,6 +36,7 @@ from sources import nice_name
 from sources import cell_text, guess_columns, header_candidates, seen
 from places import place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
+from sources import HEADER_ALIASES, absent_columns, auto_columns
 from models import ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
@@ -797,10 +798,18 @@ def register_routes(app):
 
     def _add_source(files, names, kind, sheets, filename):
         """Rows of one report (only the columns the import uses) plus its header keys for template-change notes."""
-        files[kind] = rows_from_sheets(sheets, SOURCES[kind]["needs"], used_columns(kind))
-        heads = header_keys(sheets, kind)
+        amap, auto = auto_columns(sheets, kind)
+        saved = dict(HEADER_ALIASES.get(kind, {}))
+        HEADER_ALIASES.setdefault(kind, {}).update(amap)  # similar headers, for this import only
+        try:
+            files[kind] = rows_from_sheets(sheets, SOURCES[kind]["needs"], used_columns(kind))
+            heads = header_keys(sheets, kind)
+        finally:
+            HEADER_ALIASES[kind] = saved
+        files.setdefault("_auto", {})[kind] = auto
         files.setdefault("_heads", {})[kind] = heads
-        files.setdefault("_missing", {})[kind] = missing_columns(heads, kind, _last_headers().get(kind))
+        files.setdefault("_missing", {})[kind] = missing = missing_columns(heads, kind, _last_headers().get(kind))
+        files.setdefault("_absent", {})[kind] = [c for c in absent_columns(heads, kind) if c not in missing]
         names[kind] = filename
 
     def _preview(files, names, token):

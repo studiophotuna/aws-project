@@ -603,13 +603,20 @@ def run_import(files, user, helpers):
             continue
         old = before.get(t.id, {})
         for k, v in (t.data or {}).items():
-            if k not in ("updated_as_of", "pic", "week", "bwc", "country_code", "region", "country",
-                         "country_abbreviation") and (old.get(k) or "") != (v or ""):
+            if k not in ("updated_as_of", "pic", "week", "bwc", "bwc_basis", "country_code", "region", "country",
+                         "country_abbreviation", "origin_region", "origin_country_abbreviation",
+                         "origin_country_name") and (old.get(k) or "") != (v or ""):
                 changes.append((t, k, old.get(k) or "", v or ""))
     for rep in reports:  # report template changed: say which expected columns were not in the file
         for label in files.get("_missing", {}).get(rep.kind, []):
             rep.note(None, f"Column '{label}' is not in this file, so it was not imported. If the report renamed it, "
                            f"add the new name on Import > Column names.")
+        for header, label in files.get("_auto", {}).get(rep.kind, []):
+            rep.note(None, f"Column '{header}' was read as '{label}' (similar name). If that is not right, "
+                           f"set the name on Import > Column names.")
+        absent = files.get("_absent", {}).get(rep.kind, [])
+        if absent:
+            rep.note(None, "Not in this file, so left empty: " + ", ".join(absent) + ".")
     return reports, changes, sorted(new_ids)
 
 
@@ -631,7 +638,36 @@ def header_candidates(sheets, limit=6):
     return [x[1:] for x in out[:limit]]
 
 
-def guess_columns(kind, headers):
+def auto_columns(sheets, kind):
+    """Columns the import uses that are not in the file under their own (or a saved other) name, but a header
+    has a clearly similar name ("Origin" -> Origin Country): ({file header key: built-in key}, [(header, label)]).
+    Used for this import only; the Column names page makes it permanent."""
+    found = find_header(sheets, SOURCES[kind]["needs"])
+    if not found:
+        return {}, []
+    si, i, keys = found
+    raw = [cell_text(c) for c in sheets[si][1][i][1]]
+    known = used_columns(kind)
+    guess = guess_columns(kind, raw, min_score=0.8)
+    amap, notes = {}, []
+    for name, _, _, others in column_list(kind):
+        idx = guess.get(name)
+        names = {hkey(n) for n in [name] + list(others)}
+        if idx is None or idx >= len(keys) or keys[idx] in names or keys[idx] in known or not hkey(raw[idx]):
+            continue
+        amap[hkey(raw[idx])] = hkey(name)
+        notes.append((raw[idx], nice_name(name)))
+    return amap, notes
+
+
+def absent_columns(heads, kind):
+    """Labels of the columns the import uses that are not in this file (after other names)."""
+    heads = set(heads)
+    return [nice_name(name) for name, _, need, others in column_list(kind)
+            if not need and not ({hkey(n) for n in [name] + list(others)} & heads)]
+
+
+def guess_columns(kind, headers, min_score=0.75):
     """{built-in name: header index or None}: exact name (or a saved other name) first, then the closest header."""
     from difflib import SequenceMatcher
     aliases = HEADER_ALIASES.get(kind, {})
@@ -659,7 +695,7 @@ def guess_columns(kind, headers):
                     return 0.8                                   # "Origin" -> Origin Country
                 return SequenceMatcher(None, n, k).ratio()
             s = max(score(n) for n in [name] + list(others))
-            if s >= 0.75:
+            if s >= min_score:
                 scored.append((s, name, i))
     for s, name, i in sorted(scored, reverse=True):
         if out[name] is None and i not in used:

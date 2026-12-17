@@ -1,3 +1,4 @@
+import html
 import io
 import pickle
 import os
@@ -594,6 +595,22 @@ def _xlsx_rows(rows):
     wb.save(out)
     out.seek(0)
     return out
+
+
+def test_import_preview_converts_origin_and_destination(client):
+    """The preview shows what Origin / Destination codes convert to; a similar header ("Origin") is read
+    as Origin Country with a note, and missing columns are listed."""
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    f = _xlsx_rows([["STT", "HAWB", "Origin", "Destination country"],
+                    ["9001", "TYO100", "NRT", "SIN"], ["9002", "TYO101", "QQX", ""]])
+    page = client.post("/import/sources", data={"csrf": t, "tango": (f, "t.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    page = html.unescape(page)
+    assert "Column 'Origin' was read as 'Origin Country'" in page
+    assert "Japan · APAC" in page and "Singapore · APAC" in page
+    assert "Not recognised: add it on Location lookup" in page
+    assert "Not in this file, so left empty:" in page and "Lane ID (CTN)" in page
 
 
 def test_new_tango_template_match_columns(client):

@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Import preview{% endblock %}
 {% block content %}
+{% macro place_cell(d, src, country, region) -%}
+  {%- if d.get(src) -%}{{ d.get(src) }}
+    {%- if d.get(country) %}<small class="hint field-note">{{ d.get(country) }} &middot; {{ d.get(region) }}</small>
+    {%- else %}<small class="hint field-note warn-text">Not recognised: add it on Location lookup</small>{% endif -%}
+  {%- else -%}<span class="muted">(empty)</span>{%- endif -%}
+{%- endmacro %}
 <div class="page-head">
   <div>
     <h1>Import preview</h1>
@@ -46,8 +52,8 @@
   <div class="table-wrap"><table>
     <thead><tr><th>STT</th><th>HAWB</th><th>Project ID</th><th>Origin</th><th>Destination</th><th>Tango Module</th><th>File Type</th></tr></thead>
     <tbody>{% for t in new_tasks %}{% set d = t.data or {} %}
-      <tr><td>{{ d.get('stt', '') }}</td><td>{{ d.get('hawb', '') }}</td><td>{{ d.get('project_id', '') }}</td><td>{{ d.get('origin_country', '') }}</td>
-        <td>{{ d.get('destination_country', '') }}</td><td>{{ d.get('tango_module', '') }}</td><td>{{ d.get('file_type', '') }}</td></tr>
+      <tr><td>{{ d.get('stt', '') }}</td><td>{{ d.get('hawb', '') }}</td><td>{{ d.get('project_id', '') }}</td><td>{{ place_cell(d, 'origin_country', 'origin_country_name', 'origin_region') }}</td>
+        <td>{{ place_cell(d, 'destination_country', 'country', 'region') }}</td><td>{{ d.get('tango_module', '') }}</td><td>{{ d.get('file_type', '') }}</td></tr>
     {% endfor %}</tbody>
   </table></div>
   {% if new_count > new_tasks|length %}<p class="muted small" style="padding:10px 16px;margin:0">Showing {{ new_tasks|length }} of {{ new_count }}.</p>{% endif %}
