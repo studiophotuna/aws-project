@@ -45,6 +45,9 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
     each tool column (STT, HAWB, …). The confirmed names are saved on **Import > Column names**, so the next file in that
     template goes straight to the preview. The preview warns when a column that the previous file of that report had is
     missing.
+    Other columns with a clearly similar header (e.g. "Origin" for Origin Country) are read automatically, with a note
+    in the preview, and columns not in the file are listed. The new tasks table shows what each Origin and Destination
+    converts to (country · region), or "Not recognised" when it needs a row on the Location lookup page.
   - **Large files**: the monthly Coupa export (~360,000 rows, 84 MB) previews in about 15 seconds; only the columns the
     import uses are kept. Uploads up to 400 MB are accepted; start the tool with `MAX_UPLOAD_MB=600` (for example) to raise it.
   - If a data sheet was saved empty (its rows refresh from a connection when Excel opens it), the rows kept with its pivot
