@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}BWC rule{% endblock %}
+{% block content %}
+<h1>BWC rule</h1>
+<p class="muted">BWC is the <b>Billing Window Close Date</b> from the Billing CT report. When a task does not have that
+  date yet, BWC is calculated with the rule below. Once the Billing CT date arrives it always replaces the calculated one.</p>
+<section class="card">
+  <form method="post" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <label>Start from
+      <select name="base">{% for k, label in bases %}<option value="{{ k }}" {% if rule.base == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </label>
+    <label>Add days <input name="days" type="number" min="0" max="3650" value="{{ rule.days }}" required></label>
+    <button class="primary">Save and recalculate</button>
+  </form>
+  <p class="hint">Example: Last POD / ATD (over) 01/10/2026 + {{ rule.days }} days. A task without the start date has no
+    BWC until that date or the Billing CT date is filled. The task page shows how each BWC was worked out.</p>
+</section>
+<section class="card">
+  <h2>Tasks now</h2>
+  <p>{{ counts.billing_ct }} from the Billing CT date · {{ counts.calculated }} calculated · {{ counts.waiting }} without a BWC yet</p>
+</section>
+{% endblock %}

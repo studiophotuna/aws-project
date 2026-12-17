@@ -145,3 +145,9 @@ class SourceHeaders(db.Model):
     source = db.Column(db.String(20), primary_key=True)
     keys = db.Column(db.JSON, default=list)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class AppSetting(db.Model):
+    """Small settings changed in the app (e.g. the BWC rule)."""
+    key = db.Column(db.String(40), primary_key=True)
+    value = db.Column(db.JSON)

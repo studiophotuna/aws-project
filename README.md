@@ -39,9 +39,11 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
   Upload any one, two or all three. The column mappings are at the top of `sources.py`.
   - **When a report's template changes**: columns are found by header name (capitals, spaces and punctuation ignored),
-    so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change. If a column is
-    **renamed**, an Admin or Team Lead types the new name on **Import > Column names**; no code change is needed. The
-    preview warns when a column that the previous file of that report had is missing.
+    so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change. If the key
+    columns have **new names**, the import shows a **Match columns** step: the file's header row with a best guess for
+    each tool column (STT, HAWB, …). The confirmed names are saved on **Import > Column names**, so the next file in that
+    template goes straight to the preview. The preview warns when a column that the previous file of that report had is
+    missing.
   - **Large files**: the monthly Coupa export (~360,000 rows, 84 MB) previews in about 15 seconds; only the columns the
     import uses are kept. Uploads up to 400 MB are accepted; start the tool with `MAX_UPLOAD_MB=600` (for example) to raise it.
   - If a data sheet was saved empty (its rows refresh from a connection when Excel opens it), the rows kept with its pivot
@@ -49,8 +51,10 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 - **Region / Country Abbreviation / Country / Country Code** fill from the Destination country. Tango gives airport or
   city codes (SIN, NRT, CGK, TPE, PVG…); these, ISO country codes and country names are recognised by the built-in
   table in `places.py` (regions APAC, EMEA, NAMER, LATAM). A row on the Destination lookup page always wins, and that
-  page lists destinations in tasks that are not recognised. BWC fills from the Billing Window Close Date (Billing CT
-  report); PIC, WL Date and Week fill when a task is allocated.
+  page lists destinations in tasks that are not recognised. BWC is the Billing Window Close Date (Billing CT
+  report); without it BWC is **calculated** from the rule on **Admin > BWC rule** (default: Last POD / ATD + 90 days;
+  the start date and number of days can be changed) and the task page shows how each BWC was worked out.
+  PIC, WL Date and Week fill when a task is allocated.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
   After the import it warns about columns the previous tracker file had that this one doesn't, and lists headers it
   did not recognise.

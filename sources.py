@@ -611,3 +611,58 @@ def run_import(files, user, helpers):
             rep.note(None, f"Column '{label}' is not in this file, so it was not imported. If the report renamed it, "
                            f"add the new name on Import > Column names.")
     return reports, changes, sorted(new_ids)
+
+
+# --- Match columns: when a report's key columns are not found (a new template), the user picks them -------------
+def header_candidates(sheets, limit=6):
+    """Likely header rows, best first: [(sheet index, row index, sheet name, row number, [header texts])].
+    One per sheet: the row in the first 30 with the most text cells (numbers and dates are data, not headers)."""
+    out = []
+    for si, (name, rows) in enumerate(sheets):
+        best = None
+        for ri, (rn, cells) in enumerate(rows[:HEADER_ROWS]):
+            texts = [c for c in cells if isinstance(c, str) and c.strip() and not re.fullmatch(r"[\d\s.,/:-]+", c)]
+            score = len(texts) - 0.5 * sum(1 for c in cells if isinstance(c, (int, float, date, datetime)))
+            if texts and (best is None or score > best[0]):
+                best = (score, ri, rn, [cell_text(c).replace("\n", " ").strip() for c in cells])
+        if best:
+            out.append((best[0], si, best[1], name, best[2], best[3]))
+    out.sort(key=lambda x: -x[0])
+    return [x[1:] for x in out[:limit]]
+
+
+def guess_columns(kind, headers):
+    """{built-in name: header index or None}: exact name (or a saved other name) first, then the closest header."""
+    from difflib import SequenceMatcher
+    aliases = HEADER_ALIASES.get(kind, {})
+    keys = [aliases.get(hkey(h), hkey(h)) for h in headers]
+    used, out, wanted = set(), {}, column_list(kind)
+    for name, _, _, others in wanted:                     # exact matches
+        names = {hkey(n) for n in [name] + list(others)}
+        out[name] = next((i for i, k in enumerate(keys) if k in names and i not in used), None)
+        if out[name] is not None:
+            used.add(out[name])
+    scored = []
+    for name, _, _, others in wanted:                     # then similar names, best pairs first
+        if out[name] is not None:
+            continue
+        for i, k in enumerate(keys):
+            if not k or i in used:
+                continue
+            words = re.findall(r"[a-z0-9]+", str(headers[i]).lower())
+
+            def score(n):
+                n = hkey(n)
+                if n in words or (len(n) >= 3 and (k.startswith(n) or k.endswith(n))):
+                    return 0.9                                   # "Shipment STT" -> STT, "Transport Mode" -> Mode
+                if len(k) >= 4 and k in n:
+                    return 0.8                                   # "Origin" -> Origin Country
+                return SequenceMatcher(None, n, k).ratio()
+            s = max(score(n) for n in [name] + list(others))
+            if s >= 0.75:
+                scored.append((s, name, i))
+    for s, name, i in sorted(scored, reverse=True):
+        if out[name] is None and i not in used:
+            out[name] = i
+            used.add(i)
+    return out

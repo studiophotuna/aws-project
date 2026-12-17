@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Match columns{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Match columns</h1>
+    <p class="hint">These files look like a <b>new template</b>: their key columns have different names. Check which file
+      column holds each tool column (best guesses are filled in), then continue. The names are saved on
+      <b>Import &gt; Column names</b>, so files in this template are recognised from now on. Nothing is imported until
+      you click <b>Apply</b> on the next page.</p>
+  </div>
+  <a class="btn" href="{{ url_for('import_tasks') }}">Cancel</a>
+</div>
+<form method="post" action="{{ url_for('import_sources_match') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="token" value="{{ token }}">
+  {% for b in boxes %}
+  <section class="card">
+    <h2>{{ b.label }}</h2>
+    <p class="muted small">{{ b.filename }}</p>
+    {% for name, note in b.empty %}<div class="flash warn">Sheet "{{ name }}" is empty in the saved file: {{ note }}. Open the
+      file in Excel, let it refresh, copy the sheet and Paste Values into a new workbook, save that as .xlsx and import it.</div>{% endfor %}
+    {% if b.wrong %}<div class="flash warn">None of the key columns ({{ b.cols|selectattr(3)|map(attribute=0)|map('nice')|join(', ') }})
+      could be found. Is this the right file for this box? What the import saw: {{ b.seen }}</div>{% endif %}
+    <div class="filters">
+      <label>Header row
+        <select name="row_{{ b.kind }}">
+          {% for c in b.cands %}<option value="{{ c[0] }}:{{ c[1] }}" {% if b.cand and c[:2] == b.cand[:2] %}selected{% endif %}>Sheet "{{ c[2] }}", row {{ c[3] }}: {{ c[4]|select|list|join(' | ')|truncate(70) }}</option>{% endfor %}
+        </select>
+      </label>
+      <button name="action" value="show">Show this row's columns</button>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Tool column</th><th>Column in this file</th></tr></thead>
+      <tbody>
+      {% for name, key, field, need, guess in b.cols %}
+        <tr>
+          <td><b>{{ name|nice }}</b>{% if need %} <span class="col-tag">needed</span>{% endif %}
+            {% if field %}<div class="hint">fills {{ field }}</div>{% endif %}</td>
+          <td><select name="col_{{ b.kind }}_{{ key }}" aria-label="File column for {{ name|nice }}">
+            <option value="">— not in this file —</option>
+            {% for h in b.headers %}{% if h %}<option value="{{ loop.index0 }}" {% if guess == loop.index0 %}selected{% endif %}>{{ h }}{% if b.examples[loop.index0] %} (e.g. {{ b.examples[loop.index0] }}){% endif %}</option>{% endif %}{% endfor %}
+          </select></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  {% endfor %}
+  <div class="report-actions"><button class="primary" name="action" value="apply">Save column names and preview</button></div>
+</form>
+{% endblock %}

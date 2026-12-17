@@ -44,7 +44,8 @@
           {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
           <label class="{{ 'wide' if f.type == 'textarea' }}" data-label="{{ f.label }}"><span class="lab">{{ f.label }}</span>
             {% if locked or not editable_by(f, current_user.role) %}
-              <input value="{{ value }}" readonly class="ro" title="{{ 'Locked: Billed - Approved' if locked else readonly_note(f) }}">
+              <input value="{{ value }}" readonly class="ro" title="{{ 'Locked: Billed - Approved' if locked else (d.get('bwc_basis') if f.key == 'bwc' and d.get('bwc_basis') else readonly_note(f)) }}">
+              {% if f.key == 'bwc' and d.get('bwc_basis') %}<small class="hint field-note">{{ d.get('bwc_basis') }}</small>{% endif %}
             {% elif f.type == 'select' %}
               <select name="{{ f.key }}"><option value=""></option>
                 {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}

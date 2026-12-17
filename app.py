@@ -26,16 +26,17 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
-from formulas import apply_formulas, bwc_status, fmt_date, parse_date
+from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, fmt_date, parse_date, set_bwc_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
 from sources import detect as detect_source
 from sources import EXCEL_TYPES, find_header, read_sheets
 from sources import to_rows as rows_from_sheets
 from sources import hkey as hkey_
 from sources import nice_name
+from sources import cell_text, guess_columns, header_candidates, seen
 from places import place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
-from models import ROLES, Announcement, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
+from models import ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
 
@@ -75,16 +76,14 @@ def create_app(test_config=None):
             db.session.commit()
         # The old single "pic" role becomes Associate.
         User.query.filter_by(role="pic").update({"role": "associate"})
-        # BWC used to hold a status word; it now mirrors the Billing Window Close Date.
         for t in Task.query.all():
             d = t.data or {}
-            if d.get("bwc", "") != (d.get("bwc_date") or ""):
-                d = {**d, "bwc": d.get("bwc_date") or ""}
-                t.data = d
             # Posting Month is now the month number, as in the tracker.
             if d.get("posting_month") in MONTHS:
                 t.data = {**d, "posting_month": str(MONTHS.index(d["posting_month"]) + 1)}
-        # Refresh calculated columns (e.g. after the built-in airport/country table was added)
+        # Refresh calculated columns (BWC rule, built-in airport/country table)
+        rule = db.session.get(AppSetting, "bwc_rule")
+        set_bwc_rule(rule.value if rule else None)
         lookup = DestinationLookup.as_dict()
         for t in Task.query.all():
             d = dict(t.data or {})
@@ -796,6 +795,49 @@ def register_routes(app):
         return run_import(files, current_user, {"Task": Task, "db": db, "set_fields": set_fields,
                                                 "coupa_options": COUPA_STATUSES})
 
+    def _add_source(files, names, kind, sheets, filename):
+        """Rows of one report (only the columns the import uses) plus its header keys for template-change notes."""
+        files[kind] = rows_from_sheets(sheets, SOURCES[kind]["needs"], used_columns(kind))
+        heads = header_keys(sheets, kind)
+        files.setdefault("_heads", {})[kind] = heads
+        files.setdefault("_missing", {})[kind] = missing_columns(heads, kind, _last_headers().get(kind))
+        names[kind] = filename
+
+    def _preview(files, names, token):
+        folder = _uploads_dir(token)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "parsed.pickle"), "wb") as fh:
+            pickle.dump(files, fh)
+        reports, changes, new_ids = _run_sources(files)
+        new_tasks = [db.session.get(Task, i) for i in new_ids[:200]]
+        page = render_template("import_preview.html", reports=reports, changes=changes[:300],
+                               change_count=len(changes), new_tasks=new_tasks, new_count=len(new_ids),
+                               token=token, names=names)
+        db.session.rollback()  # preview only - nothing is saved until Apply
+        return page
+
+    def _match_page(token, pending, picks=None):
+        """Ask which column is which for reports whose key columns were not found (a new template)."""
+        boxes = []
+        for kind, (filename, sheets) in pending.items():
+            cands = header_candidates(sheets)
+            pick = (picks or {}).get(kind)
+            cand = next((c for c in cands if pick and (c[0], c[1]) == pick), cands[0] if cands else None)
+            headers = cand[4] if cand else []
+            guess = guess_columns(kind, headers)
+            below = [cells for _, cells in sheets[cand[0]][1][cand[1] + 1:cand[1] + 6]] if cand else []
+            examples = [next((cell_text(r[i]) for r in below if i < len(r) and cell_text(r[i])), "")[:24]
+                        for i in range(len(headers))]
+            needs_found = sum(1 for n in SOURCES[kind]["needs"] if guess.get(n) is not None)
+            boxes.append({"kind": kind, "label": SOURCES[kind]["label"], "filename": filename, "cands": cands,
+                          "cand": cand, "headers": headers, "examples": examples, "seen": seen(sheets),
+                          "empty": [(n, (getattr(sheets, "notes", None) or {}).get(n)) for n, rows in sheets
+                                    if not rows and (getattr(sheets, "notes", None) or {}).get(n)],
+                          "wrong": needs_found == 0,
+                          "cols": [(name, hkey_(name), FIELD_BY_KEY[field]["label"] if field in FIELD_BY_KEY else None,
+                                    need, guess.get(name)) for name, field, need, _ in column_list(kind)]})
+        return render_template("import_match.html", token=token, boxes=boxes)
+
     @app.route("/import/sources", methods=["POST"])
     @login_required
     def import_sources():
@@ -803,8 +845,7 @@ def register_routes(app):
         _load_aliases()
         _clean_uploads(_uploads_dir())
         token = secrets.token_hex(8)
-        folder = _uploads_dir(token)
-        files, problems, names = {}, [], {}
+        files, problems, names, pending = {}, [], {}, {}
         filled = {k for k in SOURCES if request.files.get(k) and request.files[k].filename}
         for kind, src in SOURCES.items():
             f = request.files.get(kind)
@@ -826,29 +867,88 @@ def register_routes(app):
                 if other and other != kind and other not in files and other not in filled:
                     target = other  # a file put in the wrong box: read it as the report it is
                     flash(f"{f.filename} looks like the {SOURCES[other]['label']}, so it was read as that.", "success")
-            try:
-                files[target] = rows_from_sheets(sheets, SOURCES[target]["needs"], used_columns(target))
-                heads = header_keys(sheets, target)
-                files.setdefault("_heads", {})[target] = heads
-                files.setdefault("_missing", {})[target] = missing_columns(heads, target, _last_headers().get(target))
-                names[target] = f.filename
-            except ValueError as e:
-                problems.append(f"{src['label']} ({f.filename}): {e}. Is this the right file for this box? "
-                                "If the report renamed a column, add the new name on Import > Column names.")
-        if problems or not files:
+            if not find_header(sheets, SOURCES[target]["needs"]):
+                if any(rows for _, rows in sheets):
+                    pending[target] = (f.filename, sheets)  # a new template: ask which column is which
+                else:
+                    problems.append(f"{src['label']} ({f.filename}): no data was found in the file. "
+                                    f"What the import saw: {seen(sheets)}.")
+                continue
+            _add_source(files, names, target, sheets, f.filename)
+        if problems or not (files or pending):
             for p in problems or ["Choose at least one file: Tango landing page, Coupa report or Billing CT report."]:
                 flash(p, "error")
             return redirect(url_for("import_tasks"))
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "parsed.pickle"), "wb") as fh:
-            pickle.dump(files, fh)
-        reports, changes, new_ids = _run_sources(files)
-        new_tasks = [db.session.get(Task, i) for i in new_ids[:200]]
-        page = render_template("import_preview.html", reports=reports, changes=changes[:300],
-                               change_count=len(changes), new_tasks=new_tasks, new_count=len(new_ids),
-                               token=token, names=names)
-        db.session.rollback()  # preview only - nothing is saved until Apply
-        return page
+        if pending:
+            folder = _uploads_dir(token)
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, "pending.pickle"), "wb") as fh:
+                pickle.dump({"files": files, "names": names, "pending": pending}, fh)
+            return _match_page(token, pending)
+        return _preview(files, names, token)
+
+    @app.route("/import/sources/match", methods=["POST"])
+    @login_required
+    def import_sources_match():
+        """Save the columns picked for a new template as other names (Column names page), then preview."""
+        lead_required()
+        _load_aliases()
+        token = request.form.get("token", "")
+        path = os.path.join(_uploads_dir(token), "pending.pickle")
+        if not re.fullmatch(r"[0-9a-f]{16}", token) or not os.path.exists(path):
+            flash("This upload has expired - choose the files again.", "error")
+            return redirect(url_for("import_tasks"))
+        with open(path, "rb") as fh:
+            saved = pickle.load(fh)  # written by import_sources above, in this app's own folder
+        pending, picks = saved["pending"], {}
+        for kind in pending:
+            try:
+                picks[kind] = tuple(int(x) for x in request.form.get(f"row_{kind}", "").split(":"))
+            except ValueError:
+                pass
+        if request.form.get("action") == "show":  # another header row was chosen: show its columns
+            return _match_page(token, pending, picks)
+        errors, added = [], 0
+        for kind, (filename, sheets) in pending.items():
+            cands = header_candidates(sheets)
+            cand = next((c for c in cands if (c[0], c[1]) == picks.get(kind)), cands[0] if cands else None)
+            headers = cand[4] if cand else []
+            chosen = {}
+            for name, field, need, _ in column_list(kind):
+                raw = request.form.get(f"col_{kind}_{hkey_(name)}", "")
+                if raw.isdigit() and int(raw) < len(headers) and headers[int(raw)]:
+                    chosen[name] = headers[int(raw)]
+                elif need:
+                    errors.append(f"{SOURCES[kind]['label']}: choose the column for {nice_name(name)}.")
+            if len(set(map(hkey_, chosen.values()))) < len(chosen):
+                errors.append(f"{SOURCES[kind]['label']}: each file column can be used for one tool column only.")
+            if errors:
+                continue
+            for name, header in chosen.items():
+                if hkey_(header) == hkey_(name):
+                    continue
+                ColumnAlias.query.filter_by(source=kind, canonical=name).filter(
+                    db.func.lower(ColumnAlias.alias) == header.lower()).delete(synchronize_session=False)
+                db.session.add(ColumnAlias(source=kind, canonical=name, alias=header, created_by_id=current_user.id))
+                added += 1
+        if errors:
+            for e in errors:
+                flash(e, "error")
+            return _match_page(token, pending, picks)
+        db.session.commit()
+        _load_aliases()
+        files, names = saved["files"], saved["names"]
+        for kind, (filename, sheets) in pending.items():
+            try:
+                _add_source(files, names, kind, sheets, filename)
+            except ValueError as e:
+                flash(f"{SOURCES[kind]['label']} ({filename}): {e}", "error")
+                return redirect(url_for("import_tasks"))
+        os.remove(path)
+        if added:
+            flash(f"{added} column name(s) saved for the new template (see Import > Column names). "
+                  "Files in this template are recognised from now on.", "success")
+        return _preview(files, names, token)
 
     def _last_headers():
         """Header keys of the last applied file of each report, to spot template changes."""
@@ -1031,6 +1131,28 @@ def register_routes(app):
         unknown = [d for d in unknown if d.upper() not in lookup and not place(d)]
         return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all(),
                                unknown=unknown)
+
+    @app.route("/settings/bwc", methods=["GET", "POST"])
+    @login_required
+    def bwc_rule():
+        """Admin: how BWC is calculated when a task has no Billing Window Close Date."""
+        admin_required()
+        if request.method == "POST":
+            set_bwc_rule({"base": request.form.get("base"), "days": request.form.get("days")})
+            row = db.session.get(AppSetting, "bwc_rule") or AppSetting(key="bwc_rule")
+            row.value = dict(BWC_RULE)
+            db.session.add(row)
+            for t in Task.query.all():
+                recalc(t)
+            db.session.commit()
+            flash(f"BWC rule saved: {dict(BWC_BASES)[BWC_RULE['base']]} + {BWC_RULE['days']} days. "
+                  "Every task without a Billing Window Close Date was recalculated.", "success")
+            return redirect(url_for("bwc_rule"))
+        tasks = Task.query.all()
+        counts = {"billing_ct": sum(1 for t in tasks if (t.data or {}).get("bwc_basis", "").startswith("From")),
+                  "calculated": sum(1 for t in tasks if (t.data or {}).get("bwc_basis", "").startswith("Calculated")),
+                  "waiting": sum(1 for t in tasks if not (t.data or {}).get("bwc"))}
+        return render_template("bwc_rule.html", bases=BWC_BASES, rule=BWC_RULE, counts=counts)
 
     @app.errorhandler(413)
     def too_large(_e):

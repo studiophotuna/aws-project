@@ -3,7 +3,7 @@
 The exact business rules were not specified yet, so each formula below is a
 clearly-marked assumption that can be changed in one place.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from places import place
 
@@ -46,9 +46,12 @@ def apply_formulas(data, destination_lookup, today=None):
     wl = _safe(data.get("wl_date"))
     data["week"] = str(wl.isocalendar()[1]) if wl else ""
 
-    # BWC = the Billing Window Close Date (imported from its separate file)
+    # BWC = the Billing Window Close Date (Billing CT report). Without it, BWC is calculated: base date + N days.
     bwc_date = _safe(data.get("bwc_date"))
-    data["bwc"] = bwc_date.isoformat() if bwc_date else ""
+    if bwc_date:
+        data["bwc"], data["bwc_basis"] = bwc_date.isoformat(), "From the Billing Window Close Date (Billing CT)"
+    else:
+        data["bwc"], data["bwc_basis"] = calculated_bwc(data)
 
     # Region / Country Abbreviation / Country from the destination lookup table
     dest = (data.get("destination_country") or "").strip().upper()
@@ -60,6 +63,36 @@ def apply_formulas(data, destination_lookup, today=None):
     # Country Code follows the destination's abbreviation
     data["country_code"] = data["country_abbreviation"]
     return data
+
+
+# Calculated BWC when there is no Billing Window Close Date. Changed on the Admin > BWC rule page.
+BWC_BASES = [("last_pod_atd", "Last POD / ATD (over)"), ("last_ath", "Last ATH"), ("last_spc", "Last SPC"),
+             ("last_riw", "Last RIW"), ("pup", "PUP"), ("latest", "The latest of these dates")]
+BWC_RULE = {"base": "last_pod_atd", "days": 90}
+
+
+def set_bwc_rule(rule):
+    base = (rule or {}).get("base")
+    try:
+        days = int((rule or {}).get("days"))
+    except (TypeError, ValueError):
+        days = 90
+    BWC_RULE.update(base=base if base in dict(BWC_BASES) else "last_pod_atd", days=max(0, min(days, 3650)))
+
+
+def calculated_bwc(data):
+    """(BWC as ISO date or "", explanation) from the BWC rule."""
+    names, days = dict(BWC_BASES), BWC_RULE["days"]
+    if BWC_RULE["base"] == "latest":
+        dates = [(d, names[k]) for k, _ in BWC_BASES[:-1] if (d := _safe(data.get(k)))]
+        if not dates:
+            return "", "Not calculated yet: no Last POD / ATD, ATH, SPC, RIW or PUP date"
+        base, label = max(dates)
+    else:
+        base, label = _safe(data.get(BWC_RULE["base"])), names[BWC_RULE["base"]]
+        if not base:
+            return "", f"Not calculated yet: needs {label} (or the Billing Window Close Date)"
+    return (base + timedelta(days=days)).isoformat(), f"Calculated: {label} {fmt_date(base)} + {days} days"
 
 
 def bwc_status(value, today=None):

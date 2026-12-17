@@ -365,7 +365,7 @@ def test_source_reports_import(client):
     # A file that is none of the reports: clear message, nothing saved
     r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["Name", "Total"], ["1", "2"]]), "x.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
-    assert b"right file for this box" in r.data
+    assert b"right file for this box" in r.data and b"Match columns" in r.data      # asked, not imported
 
 
 def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
@@ -426,6 +426,7 @@ def test_old_excel_formats_protected_and_wrong_files(client):
     r = client.post("/import/sources", data={"csrf": t, "coupa": (out, "x.xlsx")}, content_type="multipart/form-data",
                     follow_redirects=True)
     assert b"What the import saw: &#34;Report&#34;: 1 row(s), row 1 starts: Customer | Amount" in r.data
+    assert b"right file for this box" in r.data
     # a workbook whose stored size is wrong ("A1") is still read in full, also without python-calamine
     wb = Workbook()
     wb.active.append(["Invoice #", "Status", "Bill of Lading"])
@@ -502,7 +503,7 @@ def test_report_template_changes(client):
     renamed = lambda: coupa(["Invoice #", "Status", "BOL"], ["SG300", "Approved", "HAWB300-1"])
     r = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
-    assert b"&#39;bill of lading&#39;" in r.data and b"Column names" in r.data  # not recognised yet
+    assert b"Match columns" in r.data and b"BOL" in r.data  # not recognised yet: asks which column is which
     page = client.get("/import/columns").get_data(as_text=True)
     assert 'name="alias_billoflading"' in page and "Billing Rejection Reason" in page
     assert "<b>Asset ID - CNU</b>" in page and "<b>Bill of Lading</b>" in page
@@ -557,3 +558,71 @@ def test_destination_codes_fill_region_and_country(client):
                                   "country": "Japan"})
     with client.application.app_context():
         assert Task.query.filter(Task.data["stt"].as_string() == "801").first().data["region"] == "North Asia"
+
+
+def _xlsx_rows(rows):
+    from openpyxl import Workbook
+    wb = Workbook()
+    for r in rows:
+        wb.active.append(r)
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return out
+
+
+def test_new_tango_template_match_columns(client):
+    """A Tango file with other header names (and a title row) is not refused: the user confirms which column is
+    which, the names are saved, and the next file in that template is read straight away."""
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    new_template = lambda stt: _xlsx_rows([["Tango shipments export"], [],
+                                           ["Shipment STT", "House AWB", "Destination", "Transport Mode"],
+                                           [stt, "SIN" + stt[-5:], "NRT", "Air"]])
+    page = client.post("/import/sources", data={"csrf": t, "tango": (new_template("70297011599001"), "tango_v2.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Match columns" in page and "right file" not in page
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    row = re.search(r'name="row_tango">\s*<option value="([\d:]+)"', page).group(1)
+    assert re.search(r'name="col_tango_stt"[^>]*>.*?<option value="0" selected>Shipment STT', page, re.S)  # guessed
+    assert re.search(r'name="col_tango_mode"[^>]*>.*?<option value="3" selected>Transport Mode', page, re.S)
+    # HAWB was not guessed: leaving it empty asks again
+    r = client.post("/import/sources/match", data={"csrf": t, "token": token, "row_tango": row, "action": "apply",
+                                                   "col_tango_stt": "0", "col_tango_mode": "3"})
+    assert b"choose the column for HAWB" in r.data
+    page = client.post("/import/sources/match", data={
+        "csrf": t, "token": token, "row_tango": row, "action": "apply", "col_tango_stt": "0", "col_tango_hawb": "1",
+        "col_tango_destinationcountry": "2", "col_tango_mode": "3"}).get_data(as_text=True)
+    assert "70297011599001" in page and "Apply" in page                          # the normal preview
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    with client.application.app_context():
+        d = Task.query.filter(Task.data["stt"].as_string() == "70297011599001").one().data
+        assert (d["hawb"], d["destination_country"], d["mode"], d["country"]) == ("SIN99001", "NRT", "Air", "Japan")
+    # next file in the same template: no questions
+    page = client.post("/import/sources", data={"csrf": t, "tango": (new_template("70297011599002"), "tango_v2b.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Match columns" not in page and "70297011599002" in page
+    assert 'value="Shipment STT"' in client.get("/import/columns").get_data(as_text=True)
+
+
+def test_bwc_calculated_without_billing_ct(client):
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, "/import")
+    client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB901", "stt": "901", "last_pod_atd": "01/10/2026",
+                                    "pup": "20/09/2026"})
+    get = lambda: Task.query.filter(Task.data["stt"].as_string() == "901").one().data
+    with client.application.app_context():
+        assert get()["bwc"] == "2026-12-30" and get()["bwc_basis"].startswith("Calculated: Last POD")  # +90 days
+    page = client.get("/settings/bwc").get_data(as_text=True)
+    assert "1 calculated" in page
+    client.post("/settings/bwc", data={"csrf": t, "base": "pup", "days": "30"})
+    with client.application.app_context():
+        assert get()["bwc"] == "2026-10-20"
+    with client.application.app_context():
+        task_id = Task.query.filter(Task.data["stt"].as_string() == "901").one().id
+    assert "Calculated: PUP 20/09/2026 + 30 days" in client.get(f"/tasks/{task_id}").get_data(as_text=True)
+    client.post(f"/tasks/{task_id}", data={"csrf": t, "bwc_date": "05/12/2026", "seen": "999999"})
+    with client.application.app_context():
+        assert get()["bwc"] == "2026-12-05" and "Billing CT" in get()["bwc_basis"]      # the real date wins
+    client.post("/settings/bwc", data={"csrf": t, "base": "last_pod_atd", "days": "90"})  # back to default
