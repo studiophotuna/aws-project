@@ -6,7 +6,7 @@
   <div class="auth-card">
     <div class="auth-brand">
       {% if logo_url %}<img src="{{ logo_url }}" alt="Company logo" class="auth-logo"><span class="tagline">Billing task allocation</span>
-      {% else %}<img src="{{ url_for('static', filename='brand-logo.svg') }}" alt="DSV GBS - AWS Billing Control Tower" class="auth-lockup">{% endif %}
+      {% else %}<span class="brand-title"><b>DSV GBS - AWS</b><small>Billing Control Tower</small></span>{% endif %}
     </div>
     <h1>Welcome</h1>
     <p class="sub">Log in to get started.</p>
