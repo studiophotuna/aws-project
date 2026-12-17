@@ -5,8 +5,8 @@
 <div class="auth-wrap">
   <div class="auth-card">
     <div class="auth-brand">
-      {% if logo_url %}<img src="{{ logo_url }}" alt="Company logo" class="auth-logo">{% else %}<span class="wordmark">AWS Project</span>{% endif %}
-      <span class="tagline">Billing task allocation</span>
+      {% if logo_url %}<img src="{{ logo_url }}" alt="Company logo" class="auth-logo"><span class="tagline">Billing task allocation</span>
+      {% else %}<img src="{{ url_for('static', filename='brand-logo.svg') }}" alt="DSV GBS - AWS Billing Control Tower" class="auth-lockup">{% endif %}
     </div>
     <h1>Welcome</h1>
     <p class="sub">Log in to get started.</p>
@@ -25,9 +25,9 @@
         <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
       </div>
     </form>
-    <div class="auth-foot">AWS Project · internal tool</div>
+    <div class="auth-foot">DSV GBS - AWS · Billing Control Tower</div>
   </div>
   <div class="auth-art">{% include "_illustration.html" %}</div>
 </div>
-<footer class="site-foot">© {{ year }} AWS Project</footer>
+<footer class="site-foot">© {{ year }} DSV GBS - AWS</footer>
 {% endblock %}

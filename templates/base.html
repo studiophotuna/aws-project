@@ -4,7 +4,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}AWS Project{% endblock %} · AWS Project</title>
+  <title>{% block title %}AWS Project{% endblock %} · Billing Control Tower</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='brand-mark.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
@@ -16,8 +17,9 @@
 <header class="topbar">
   <button type="button" class="icon-btn" id="navtoggle" aria-label="Open menu" aria-expanded="false" aria-controls="rail">{{ icon('menu') }}</button>
   <a class="brand" href="{{ url_for('home') }}">
-    {% if logo_url %}<img src="{{ logo_url }}" alt="" class="side-logo">{% endif %}
-    <span>AWS Project</span>
+    {% if logo_url %}<img src="{{ logo_url }}" alt="" class="side-logo"><span>AWS Project</span>
+    {% else %}<img src="{{ url_for('static', filename='brand-mark.svg') }}" alt="" class="brand-mark">
+    <span class="brand-text"><b>DSV GBS - AWS</b><small>Billing Control Tower</small></span>{% endif %}
   </a>
   <div class="top-right">
     {% if current_user.is_lead %}<a class="button navy" href="{{ url_for('new_task') }}" aria-label="New task">{{ icon('new') }}<span>New task</span></a>{% endif %}

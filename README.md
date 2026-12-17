@@ -116,7 +116,7 @@ Open http://localhost:5000 and log in as `admin` / `ChangeMe123!` — **change t
 Environment variables: `SECRET_KEY` (set a fixed value in production), `DATABASE_URL` (default SQLite file), `PORT`, `HOST` (default `0.0.0.0` = reachable on the network; `127.0.0.1` = this computer only), `THREADS` (default 16).
 
 ## Customising
-- **Company logo**: save it as `static/logo.svg` or `static/logo.png`. It replaces the "AWS Project" wordmark on the login page and appears in the top bar.
+- **Logo**: the built-in "DSV GBS - AWS / Billing Control Tower" logo is `static/brand-logo.svg` (login page) and `static/brand-mark.svg` (top bar icon and browser tab icon). To use a different logo instead, save it as `static/logo.svg` or `static/logo.png`.
 - **Columns / drop-down values**: `fields.py` (single source of truth for forms, tables, import and export).
 - **Formulas** (Week, BWC, Country Code, Region/Country): `formulas.py`.
 - **Coupa Status values**: `COUPA_STATUSES` in `fields.py`.
