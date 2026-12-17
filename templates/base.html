@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
+<script>/* Side menu is open by default on wide screens; the menu button collapses it and the choice is remembered. */
+try { if (localStorage.getItem("navCollapsed") !== "1") document.body.classList.add("nav-docked"); } catch (e) { document.body.classList.add("nav-docked"); }</script>
 {% if current_user.is_authenticated %}
 {% set ep = request.endpoint %}
 {% macro nav(endpoint, label, ico, on=None) -%}
@@ -40,7 +42,7 @@
 <nav class="rail" id="rail" aria-label="Main">
   <div class="rail-head">
     <input type="search" id="findpage" placeholder="Find a page" aria-label="Find a page" autocomplete="off">
-    <button type="button" class="icon-btn" id="navclose" aria-label="Close menu">{{ icon('close') }}</button>
+    <button type="button" class="icon-btn" id="navclose" aria-label="Collapse menu">{{ icon('close') }}</button>
   </div>
   <div class="rail-group">
     {{ nav('home', 'Home', 'home') }}

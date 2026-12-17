@@ -63,6 +63,15 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 .nav-open .rail-group h3, .nav-open .rail a span { display: block; }
 .scrim { position: fixed; inset: var(--top) 0 0 0; z-index: 20; background: rgba(16, 33, 66, .18); }
 .content { min-width: 0; margin-left: var(--rail); }
+/* Wide screens: the menu is docked open beside the page (default) and the content moves over */
+@media (min-width: 861px) {
+  .nav-docked .rail { width: var(--drawer); }
+  .nav-docked .rail-head { display: flex; }
+  .nav-docked .rail-group h3, .nav-docked .rail a span { display: block; }
+  .nav-docked .content { margin-left: var(--drawer); }
+  .nav-docked .scrim { display: none; }
+  .content { transition: margin-left .18s ease; }
+}
 main { padding: 28px clamp(16px, 3vw, 40px) 48px; max-width: 1640px; margin: 0 auto; }
 
 /* ---------- Home ---------- */

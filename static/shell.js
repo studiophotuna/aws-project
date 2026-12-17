@@ -1,16 +1,22 @@
-// Top bar menu: the icon rail expands into a labelled drawer.
+// Side menu: docked open on wide screens (menu button collapses it to icons); a sliding drawer on narrow screens.
 (function () {
   const body = document.body, rail = document.getElementById("rail"), btn = document.getElementById("navtoggle"),
         scrim = document.getElementById("scrim"), find = document.getElementById("findpage");
   if (!rail) return;
-  let hoverTimer = null, byHover = false;
-  function setOpen(open, viaHover) {
-    clearTimeout(hoverTimer);
-    byHover = open && !!viaHover;
+  const wide = window.matchMedia("(min-width: 861px)");
+  // Wide screens: docked menu, open by default; the menu button collapses / expands it (remembered).
+  function setDocked(open) {
+    body.classList.toggle("nav-docked", open);
+    btn.setAttribute("aria-expanded", open);
+    try { localStorage.setItem("navCollapsed", open ? "0" : "1"); } catch (e) {}
+    if (!open) { find.value = ""; filter(); }
+  }
+  // Narrow screens: the menu slides over the page and closes after use.
+  function setOpen(open) {
     body.classList.toggle("nav-open", open);
     btn.setAttribute("aria-expanded", open);
     scrim.hidden = !open;
-    if (open && !viaHover) find.focus();
+    if (open) find.focus();
     if (!open) { find.value = ""; filter(); }
   }
   function filter() {
@@ -21,18 +27,10 @@
       g.hidden = !any;
     });
   }
-  btn.addEventListener("click", () => setOpen(!body.classList.contains("nav-open")));
-  // Resting the pointer on the icon rail for 2 seconds opens the full menu;
-  // moving away closes it again (only when it was opened this way).
-  rail.addEventListener("mouseenter", () => {
-    if (body.classList.contains("nav-open")) return;
-    hoverTimer = setTimeout(() => setOpen(true, true), 2000);
-  });
-  rail.addEventListener("mouseleave", () => {
-    clearTimeout(hoverTimer);
-    if (byHover && document.activeElement !== find) setOpen(false);
-  });
-  document.getElementById("navclose").addEventListener("click", () => setOpen(false));
+  btn.setAttribute("aria-expanded", wide.matches && body.classList.contains("nav-docked"));
+  btn.addEventListener("click", () => wide.matches ? setDocked(!body.classList.contains("nav-docked"))
+                                                   : setOpen(!body.classList.contains("nav-open")));
+  document.getElementById("navclose").addEventListener("click", () => wide.matches ? setDocked(false) : setOpen(false));
   scrim.addEventListener("click", () => setOpen(false));
   document.addEventListener("keydown", e => { if (e.key === "Escape" && body.classList.contains("nav-open")) setOpen(false); });
   find.addEventListener("input", filter);
