@@ -269,9 +269,6 @@ body.auth main { max-width: none; padding: 0; }
 .auth-foot { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 16px; text-align: center; font-size: 12px; color: var(--muted); }
 .auth-art { display: flex; justify-content: center; }
 .illus { width: 100%; max-width: 640px; height: auto; }
-.art-stage { position: relative; width: 100%; max-width: 640px; isolation: isolate; background: var(--bg); }
-.art-stage::before { content: ""; position: absolute; inset: 6% 2% 4% 4%; z-index: -1; background: var(--blob); border-radius: 46% 54% 42% 58% / 52% 44% 56% 48%; }
-.art-stage .illus { display: block; mix-blend-mode: multiply; }
 .site-foot { background: #fff; border-top: 1px solid var(--line); text-align: center; padding: 14px; color: var(--muted); font-size: 13px; }
 body.auth .flash { max-width: 420px; margin: 16px auto 0; }
 
