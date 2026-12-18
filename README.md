@@ -118,6 +118,11 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 **Requirement:** Python 3.10 or newer (https://www.python.org/downloads/ — on Windows tick *"Add Python to PATH"* during install).
 
 **Easiest:** download/clone this repo, then double-click **`run_windows.bat`** (Windows) or run **`./run_mac_linux.sh`** (Mac/Linux).
+
+If a company PC shows *"Access is denied"* on first run, its security settings block the private Python
+environment (`.venv`); `run_windows.bat` then installs the packages for your Windows user instead and starts the
+app. If the packages still can't be installed (usually an office web proxy), the window shows the command to run
+with your proxy address.
 The first run installs everything; later runs start straight away. The browser opens at http://localhost:5000.
 
 All data is kept in `instance/aws_project.db` in this folder — back up that file to keep your data.
