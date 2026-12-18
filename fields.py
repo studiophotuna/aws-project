@@ -276,8 +276,10 @@ _STEP_DEFS = [
      ["tango_source", "tango_retrieval", "destination", "origin"]),
     ("Country invoicing", "Details that cannot be downloaded from Tango.", ["manual_only"]),
 ]
+# Mandatory fields come first in each step (then the others in tracker order).
 STEPS = [{"title": t, "hint": h,
-          "fields": [f for f in FIELDS if f["group"] in groups]} for t, h, groups in _STEP_DEFS]
+          "fields": sorted([f for f in FIELDS if f["group"] in groups], key=lambda f: not f.get("required"))}
+         for t, h, groups in _STEP_DEFS]
 STEP_OF = {f["key"]: i for i, s in enumerate(STEPS) for f in s["fields"]}
 
 

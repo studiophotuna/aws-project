@@ -14,16 +14,42 @@
   const valueOf = el => el.tagName === "SELECT" ? (el.value ? el.options[el.selectedIndex].text : "") : el.value.trim();
   const invalidIn = s => [...s.querySelectorAll("input, select, textarea")].find(el => !el.checkValidity());
 
+  // Mandatory fields on this step that the user can fill and has left empty.
+  const missingIn = s => s.hasAttribute("data-review") ? [] : fieldsOf(s).filter(l => {
+    const el = inputOf(l);
+    return needed(l) && el && !el.readOnly && !el.disabled && !valueOf(el);
+  });
+
   function counts() {
     steps.forEach((s, i) => {
       const tab = tabs[i];
       if (!tab || s.hasAttribute("data-review")) return;
       const editable = fieldsOf(s).map(inputOf).filter(el => el && !el.readOnly);
-      const filled = editable.filter(el => valueOf(el)).length;
-      tab.querySelector(".cnt").textContent = editable.length ? `${filled} of ${editable.length} filled` : "View only";
+      const filled = editable.filter(el => valueOf(el)).length, miss = missingIn(s).length;
+      tab.querySelector(".cnt").textContent = (editable.length ? `${filled} of ${editable.length} filled` : "View only") +
+        (miss ? ` · ${miss} required` : "");
       tab.classList.toggle("bad", !!invalidIn(s));
+      tab.classList.toggle("needs", miss > 0);
     });
   }
+
+  // Show what is still required on step i and stop there.
+  function warn(i) {
+    const s = steps[i], list = missingIn(s);
+    s.querySelectorAll("label.missing").forEach(l => l.classList.remove("missing"));
+    s.querySelector(".step-missing")?.remove();
+    if (!list.length) return false;
+    list.forEach(l => l.classList.add("missing"));
+    const box = document.createElement("div");
+    box.className = "flash error step-missing";
+    box.setAttribute("role", "alert");
+    box.textContent = "Fill in the required fields before going on: " + list.map(l => l.dataset.label).join(", ") + ".";
+    s.querySelector(".hint").after(box);
+    inputOf(list[0]).focus();
+    return true;
+  }
+  // First step before `upto` that still has required fields to fill, or -1.
+  const firstMissing = upto => { for (let k = 0; k < upto; k++) if (missingIn(steps[k]).length) return k; return -1; };
 
   // Is this field mandatory now? "unbilled" / "billed" follow the GBS Invoice Number on the form.
   function needed(l) {
@@ -81,15 +107,30 @@
   next.addEventListener("click", () => {
     const bad = invalidIn(steps[cur]);
     if (bad) { bad.focus(); return; }
+    if (warn(cur)) return;                       // mandatory fields first
     show(cur + 1);
   });
   prev.addEventListener("click", () => show(cur - 1));
-  tabs.forEach((t, j) => t.addEventListener("click", () => show(j)));
-  form.addEventListener("input", counts);
+  tabs.forEach((t, j) => t.addEventListener("click", () => {
+    const k = j > cur ? firstMissing(j) : -1;    // no skipping past a step with required fields left
+    if (k >= 0) { show(k); warn(k); return; }
+    show(j);
+  }));
+  form.addEventListener("input", e => {
+    counts();
+    const l = e.target.closest("label.missing");
+    if (l && valueOf(e.target)) l.classList.remove("missing");
+    const s = steps[cur];
+    if (s.querySelector(".step-missing") && !missingIn(s).length) s.querySelector(".step-missing").remove();
+  });
   form.addEventListener("submit", e => {
     for (let j = 0; j < steps.length; j++) {
       const bad = invalidIn(steps[j]);
       if (bad) { e.preventDefault(); show(j); bad.focus(); return; }
+    }
+    if (e.submitter && e.submitter.hasAttribute("data-finish")) {   // the final Save: everything required
+      const k = firstMissing(steps.length);
+      if (k >= 0) { e.preventDefault(); show(k); warn(k); }
     }
   });
 
@@ -100,5 +141,8 @@
     del.dataset.sure = "1"; del.textContent = "Click again to delete";
   });
 
+  // Reopened on a later step while an earlier one still has required fields: go back to it.
+  const k = firstMissing(cur);
+  if (k >= 0) cur = k;
   show(cur);
 })();

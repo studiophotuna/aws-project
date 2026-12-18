@@ -40,6 +40,9 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   Rejection Reason (error code, list on the task page) and GBS Comment while unbilled; Document Number, Amount Billed by
   Country and Amount Billed to AWS once billed. **Save progress** always saves (with a reminder); the final **Save**
   (or setting the status to Completed) asks for the ones the user can fill. Columns filled by reports are only reminded.
+  Mandatory fields are listed first on each step, and **Next** (or clicking a later step) is blocked until the
+  mandatory fields on the current and earlier steps are filled: the empty ones turn red and are listed above the form.
+  **Back** and **Save progress** always work; a task reopened on a later step goes back to the first unfinished step.
 - **Import source reports** (Import page) with a preview before anything is saved:
   1. **Tango landing page** (main) creates one task per STT; an STT already in the tool only gets its empty Tango columns filled.
   2. **Coupa report** (main) updates Coupa Status, GBS Invoice Number, Billing Rejection Reason, GBS Inv Date,

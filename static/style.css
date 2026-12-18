@@ -399,3 +399,9 @@ input[type=file]::file-selector-button { margin-right: 10px; }
   .filters label, .filters input, .filters select { width: 100%; }
 }
 .filters + .table-wrap, .filters + table { margin-top: 14px; }
+
+/* Mandatory fields not filled when moving on */
+label.missing input, label.missing select, label.missing textarea { border-color: var(--red); box-shadow: 0 0 0 3px rgba(198, 40, 40, .12); }
+label.missing .lab { color: var(--red); }
+.step .step-missing { margin: 0 0 16px; }
+.stepper button.needs .cnt { color: var(--red); }
