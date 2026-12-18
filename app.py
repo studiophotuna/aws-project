@@ -27,7 +27,7 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
-from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module, MODULE_MODE
+from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module, MODULE_MODE, is_blank_marker
 from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
 from formulas import SLA_RULE, set_sla_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
@@ -95,6 +95,7 @@ def create_app(test_config=None):
                 tm = norm_tango_module(d["tango_module"], fix.get("mode") or d.get("mode", ""))
                 if tm != d["tango_module"]:
                     fix["tango_module"] = tm
+            fix.update({k: "" for k, v in d.items() if is_blank_marker(v)})  # "#N/A" saved earlier -> blank
             if fix:
                 t.data = {**d, **fix}
         # Refresh calculated columns (BWC rule, built-in airport/country table)
@@ -285,6 +286,10 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
         if key not in values or not (editable_by(f, user.role) or (f.get("auto") and from_import and user.is_lead)):
             continue
         raw = (values.get(key) or "").strip()
+        if is_blank_marker(raw):  # "#N/A" from Excel: ignored by imports, blank when typed on the form
+            if from_import:
+                continue
+            raw = ""
         if key == "stt" and str(data.get("stt") or "").strip():
             continue  # STT is the identifier: it cannot be changed once the task has one
         if f["type"] == "date" and raw.upper() in NA_VALUES:
@@ -862,7 +867,7 @@ def register_routes(app):
                 values = {}
                 for header, val in row.items():
                     key = HEADER_MAP.get(_norm(header))
-                    if key and val not in (None, ""):
+                    if key and val not in (None, "") and not is_blank_marker(val):  # "#N/A" = empty cell
                         values[key] = fmt_date(val) if isinstance(val, (date, datetime)) else str(val).strip()
                 if not values:
                     continue

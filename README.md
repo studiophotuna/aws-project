@@ -84,6 +84,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   A module that can't be worked out (e.g. just "Air") is kept as it is and shown in the drop-down until it is changed.
   Tango Module only offers the modules of the Mode (Air: Air Import / Air Export; Land: Land Import/Export; Sea: Sea
   Import / Sea Export); changing the Mode clears a module that no longer matches, and a mismatch in a file is reported.
+- **"#N/A" cells** (Excel lookup errors) in any imported file are treated as empty: the column is left out, so an
+  existing value is kept, and "#N/A" is never stored (existing ones are cleared at start-up).
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
   For an Excel file, choosing it lists its sheets and you pick the sheet to import before uploading (the one that looks like
   the tracker is suggested).

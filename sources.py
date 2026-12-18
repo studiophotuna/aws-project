@@ -22,6 +22,8 @@ from datetime import date, datetime
 
 from openpyxl import load_workbook
 
+from fields import is_blank_marker
+
 
 def norm(s):
     return " ".join(str(s or "").replace("\n", " ").split()).lower()
@@ -33,7 +35,7 @@ def key_of(v):
 
 
 def cell_text(v):
-    if v is None:
+    if v is None or is_blank_marker(v):
         return ""
     if isinstance(v, datetime):
         v = v.date()
@@ -438,7 +440,7 @@ def to_rows(sheets, needs, keep=None):
         d = {"_row": rn}
         for h, v in zip(heads, cells):
             if h and h not in d:  # first column wins when a header repeats
-                d[h] = v
+                d[h] = None if is_blank_marker(v) else v  # "#N/A" from Excel = empty cell
         out.append(d)
     return out
 

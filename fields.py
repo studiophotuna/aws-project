@@ -89,8 +89,8 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
 # Placeholder lists - replace with the real values used by the team.
 COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Approved",
-                  "Billed - Disputed", "Billed - Abandoned"]
-FILE_TYPES = ["Over", "Standard", "Handover", "Consol House"]
+                  "Billed - Disputed", "Billed - Abandoned", "Billed - Not in Coupa"]
+FILE_TYPES = ["Over", "Standard", "Handover", "Consol House", "CTP", "B2B House"]
 MODES = ["Air", "Land", "Sea"]
 TANGO_MODULES = ["Air Import", "Air Export", "Land Import/Export", "Sea Import", "Sea Export"]
 MODULE_MODE = {m: m.split(" ")[0] for m in TANGO_MODULES}  # "Sea Export" -> "Sea": the Mode a module belongs to
@@ -226,6 +226,12 @@ DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
 
 # Dates may also be "NA" (not applicable), as in the tracker.
 NA_VALUES = {"NA", "N/A", "N.A."}
+# Excel lookup errors in files ("#N/A") mean "no value": they are ignored by imports and stored as blank.
+BLANK_MARKERS = {"#N/A", "#N/A N/A"}
+
+
+def is_blank_marker(v):
+    return isinstance(v, str) and " ".join(v.split()).upper() in BLANK_MARKERS
 
 # ---- Excel output: same layout as the team's tracker (sample "Book33.xlsx") ----
 # Header text per column, in tracker order. Date columns carry the DD,MM,YYY note.

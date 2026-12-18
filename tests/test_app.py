@@ -841,3 +841,27 @@ def test_tango_module_matches_mode(client):
     assert b"does not match Mode Air" in r.data and b"Nothing was imported" in r.data
     page = client.get("/tasks/new").get_data(as_text=True)
     assert re.search(r'value="Sea Export"\s+data-mode="Sea"', page)
+
+
+def test_new_options_and_na_errors_are_blank(client):
+    """File Type has CTP / B2B House, Coupa Status has Billed - Not in Coupa, and Excel '#N/A' cells are
+    ignored by imports (treated as empty, so an existing value is kept) and never stored."""
+    from fields import COUPA_STATUSES, FILE_TYPES, is_blank_marker
+    assert FILE_TYPES[-2:] == ["CTP", "B2B House"] and COUPA_STATUSES[-1] == "Billed - Not in Coupa"
+    assert is_blank_marker("#N/A") and is_blank_marker(" #n/a ") and not is_blank_marker("N/A")
+    login(client, "admin", "ChangeMe123!")
+    tok = csrf(client, "/import")
+    first = "STT,HAWB,Project ID,File Type (over / Standard),Coupa Status Drop Down\nNA-1,#N/A,PRJ-1,CTP,Billed - Not in Coupa\n"
+    r = client.post("/import", data={"csrf": tok, "file": (io.BytesIO(first.encode()), "t.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done: 1 created" in r.data
+    again = "STT,Project ID,File Type (over / Standard)\nNA-1,#N/A,B2B House\n"
+    r = client.post("/import", data={"csrf": tok, "match_on": "stt", "file": (io.BytesIO(again.encode()), "t.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done: 0 created, 1 updated" in r.data
+    from models import Task
+    with client.app.app_context():
+        d = Task.query.one().data
+    assert d.get("hawb", "") == "" and d["project_id"] == "PRJ-1" and d["file_type"] == "B2B House"
+    assert d["coupa_status"] == "Billed - Not in Coupa"
+    assert "#N/A" not in str(d)
