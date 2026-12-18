@@ -4,12 +4,12 @@
 <div class="page-head">
   <div>
     <h1>Match columns</h1>
-    <p class="hint">These files look like a <b>new template</b>: their key columns have different names. Check which file
-      column holds each tool column (best guesses are filled in), then continue. The names are saved on
-      <b>Import &gt; Column names</b>, so files in this template are recognised from now on. Nothing is imported until
-      you click <b>Apply</b> on the next page.</p>
+    <p class="hint">Some columns were not found in these files under their usual name. Only those are listed below.
+      Pick the file column that holds each one (best guesses are filled in), or leave <b>— not in this file —</b>.
+      Your picks are saved on <b>Import &gt; Column names</b>, so the next file with the same headers is read
+      straight away. Nothing is imported until you click <b>Apply</b> on the next page.</p>
   </div>
-  <a class="btn" href="{{ url_for('import_tasks') }}">Cancel</a>
+  <a class="button" href="{{ url_for('import_tasks') }}">Cancel</a>
 </div>
 <form method="post" action="{{ url_for('import_sources_match') }}">
   <input type="hidden" name="csrf" value="{{ csrf_token }}">
@@ -17,7 +17,7 @@
   {% for b in boxes %}
   <section class="card">
     <h2>{{ b.label }}</h2>
-    <p class="muted small">{{ b.filename }}</p>
+    <p class="muted small">{{ b.filename }} · {{ b.found }} column(s) found by name, {{ b.cols|length }} to check</p>
     {% for name, note in b.empty %}<div class="flash warn">Sheet "{{ name }}" is empty in the saved file: {{ note }}. Open the
       file in Excel, let it refresh, copy the sheet and Paste Values into a new workbook, save that as .xlsx and import it.</div>{% endfor %}
     {% if b.wrong %}<div class="flash warn">None of the key columns ({{ b.cols|selectattr(3)|map(attribute=0)|map('nice')|join(', ') }})
@@ -42,6 +42,8 @@
             {% for h in b.headers %}{% if h %}<option value="{{ loop.index0 }}" {% if guess == loop.index0 %}selected{% endif %}>{{ h }}{% if b.examples[loop.index0] %} (e.g. {{ b.examples[loop.index0] }}){% endif %}</option>{% endif %}{% endfor %}
           </select></td>
         </tr>
+      {% else %}
+        <tr><td colspan="2" class="muted">Every column was found in this header row.</td></tr>
       {% endfor %}
       </tbody>
     </table></div>

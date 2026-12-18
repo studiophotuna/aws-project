@@ -4,10 +4,13 @@
 {% block auth_content %}
 <div class="auth-wrap">
   <div class="auth-card">
+    <div class="auth-brand"><span class="brand-title"><b>DSV GBS - AWS</b><small>Billing Control Tower</small></span></div>
     <h1>Forgot password?</h1>
     <p class="sub">Passwords are reset by your AWS Project administrator. Ask them to open <b>Users</b> and set a temporary password for you, then change it after logging in.</p>
     <a class="button primary block" href="{{ url_for('login') }}">Back to log in</a>
+    <div class="auth-foot">DSV GBS - AWS · Billing Control Tower</div>
   </div>
   <div class="auth-art">{% include "_illustration.html" %}</div>
 </div>
+<footer class="site-foot">© {{ year }} DSV GBS - AWS</footer>
 {% endblock %}

@@ -24,12 +24,12 @@
     <button class="primary">Add / update</button>
   </form>
 </section>
-<table>
+<div class="table-wrap"><table>
   <thead><tr><th>Origin or destination</th><th>Region</th><th>Abbreviation</th><th>Country</th><th></th></tr></thead>
   <tbody>{% for r in rows %}
     <tr><td>{{ r.destination }}</td><td>{{ r.region }}</td><td>{{ r.country_abbreviation }}</td><td>{{ r.country }}</td>
       <td><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ r.id }}">
         <button name="action" value="delete">Delete</button></form></td></tr>
   {% else %}<tr><td colspan="5" class="muted">No mappings yet.</td></tr>{% endfor %}</tbody>
-</table>
+</table></div>
 {% endblock %}

@@ -6,7 +6,7 @@
     <h1>Import</h1>
     <p class="hint">Upload the source reports. You get a preview first, and nothing is saved until you click <b>Apply</b>.</p>
   </div>
-  <a class="btn" href="{{ url_for('import_columns') }}">Column names</a>
+  <a class="button" href="{{ url_for('import_columns') }}">Column names</a>
 </div>
 
 <section class="card">
@@ -36,7 +36,7 @@
       <li>An STT already in the tool keeps the first entered task; only its empty Tango columns are filled.</li>
       <li>Rows without an STT, or repeating an STT earlier in the file, are left out.</li>
       <li>Columns used: STT, HAWB, Asset ID - CNU, Project ID, Origin country, Destination country, Lane ID (CTN), Mode,
-        Tango Module, File Type, CID (and XRE, PUP, FUP if the file has them).</li>
+        Tango Module, File Type, CID (and XRE, PUP if the file has them; FUP is always the HAWB).</li>
     </ul>
     <h3>2. Coupa report</h3>
     <ul>

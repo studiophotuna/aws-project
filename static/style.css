@@ -386,3 +386,16 @@ input.ro.sla { border-radius: 8px; font-size: 14px; }
 .sla.sla-beyond-bwc, input.ro.sla-beyond-bwc { background: #3b0a0a; color: #fff; border-color: #3b0a0a; }
 details.codes { margin-top: 14px; } details.codes summary { cursor: pointer; font-weight: 600; }
 details.codes td:first-child { white-space: nowrap; }
+
+/* Spacing pass */
+.form-card { max-width: 440px; }
+form.stack { display: flex; flex-direction: column; gap: 14px; }
+form.stack label { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+form.stack input { width: 100%; }
+input[type=file] { width: 100%; max-width: 100%; font-size: 13px; }
+input[type=file]::file-selector-button { margin-right: 10px; }
+@media (max-width: 600px) {
+  .filters { flex-direction: column; align-items: stretch; }
+  .filters label, .filters input, .filters select { width: 100%; }
+}
+.filters + .table-wrap, .filters + table { margin-top: 14px; }

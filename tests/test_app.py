@@ -28,6 +28,22 @@ def csrf(c, url="/login"):
 def login(c, user, pw):
     return c.post("/login", data={"username": user, "password": pw, "csrf": csrf(c)}, follow_redirects=True)
 
+def src_post(c, url, **kw):
+    """Post source reports; when the Match columns step asks about missing columns, accept its
+    pre-filled picks (what a user clicking "Save column names and preview" does)."""
+    r = c.post(url, **kw)
+    page = r.get_data(as_text=True)
+    c.match_page = page if "<h1>Match columns</h1>" in page else ""
+    if not c.match_page:
+        return r
+    form = {"csrf": re.search(r'name="csrf" value="([^"]+)"', page).group(1),
+            "token": re.search(r'name="token" value="([0-9a-f]+)"', page).group(1), "action": "apply"}
+    for name, body in re.findall(r'<select name="((?:row|col)_[a-z_]+)"[^>]*>(.*?)</select>', page, re.S):
+        sel = re.search(r'<option value="([^"]*)" selected', body) or re.search(r'<option value="([^"]*)"', body)
+        form[name] = sel.group(1) if sel else ""
+    return c.post("/import/sources/match", data=form, follow_redirects=kw.get("follow_redirects", False))
+
+
 
 def test_full_flow(client):
     assert b"Invalid" in login(client, "admin", "wrong").data
@@ -325,7 +341,7 @@ def test_source_reports_import(client):
         [1500700123, "AU-1", "from CT", "7001", "SIN001", "SG", "SBI DATE", datetime(2026, 11, 23, 20, 37), 1500169370.0, 9, 999],
         ["", "", "", "8888", "OTHER", "", "", None, None, None, None],                          # not in the tool
     ], blank_first_row=True)
-    r = client.post("/import/sources", data={"csrf": t, "tango": (tango, "tango.xlsx"), "coupa": (coupa, "coupa.xlsx"),
+    r = src_post(client, "/import/sources", data={"csrf": t, "tango": (tango, "tango.xlsx"), "coupa": (coupa, "coupa.xlsx"),
                                              "billing_ct": (billing_ct, "ct.xlsx")}, content_type="multipart/form-data")
     page = r.get_data(as_text=True)
     assert "Import preview" in page and "Consol House" in page
@@ -355,7 +371,7 @@ def test_source_reports_import(client):
 
     # Later: a new Coupa report on its own updates the status (matched by invoice number now)
     coupa2 = _xlsx([["Invoice #", "Status", "Bill of Lading"], ["SG101", "Approved", "whatever"]])
-    page = client.post("/import/sources", data={"csrf": t, "coupa": (coupa2, "c2.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (coupa2, "c2.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     assert "Billed - Disputed" in page and "Billed - Approved" in page   # shown as Now / After import
     token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
@@ -365,16 +381,16 @@ def test_source_reports_import(client):
 
     # A Coupa report put in the Tango box is recognised and read as the Coupa report
     coupa3 = _xlsx([["Invoice #", "Status", "Bill of Lading"], ["SG202", "Disputed", "SYD002"]])
-    page = client.post("/import/sources", data={"csrf": t, "tango": (coupa3, "coupa.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "tango": (coupa3, "coupa.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
-    assert "looks like the Coupa report" in page and "Billed - Disputed" in page
+    assert "looks like the Coupa report" in client.match_page + page and "Billed - Disputed" in page
     token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
     client.post("/import/sources/apply", data={"csrf": t, "token": token})
     with client.app.app_context():
         assert Task.query.filter(Task.data["stt"].as_string() == "7002").one().data["coupa_status"] == "Billed - Disputed"
 
     # A file that is none of the reports: clear message, nothing saved
-    r = client.post("/import/sources", data={"csrf": t, "coupa": (_xlsx([["Name", "Total"], ["1", "2"]]), "x.xlsx")},
+    r = src_post(client, "/import/sources", data={"csrf": t, "coupa": (_xlsx([["Name", "Total"], ["1", "2"]]), "x.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
     assert b"right file for this box" in r.data and b"Match columns" in r.data      # asked, not imported
 
@@ -397,7 +413,7 @@ def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)
-    page = client.post("/import/sources", data={"csrf": t, "coupa": (out, "Coupa - Invoice Data PROD 12-14-26.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (out, "Coupa - Invoice Data PROD 12-14-26.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     assert "Import preview" in page and "SG555" in page and "Billed - Approved" in page
     assert "1 row(s) are for invoices / HAWBs that are not in the tool" in page
@@ -415,7 +431,7 @@ def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)
-    page = client.post("/import/sources", data={"csrf": t, "payee_central": (out, "payee.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "payee_central": (out, "payee.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     assert "Payee Central" in page and "1 row(s) are for invoices that are not in the tool" in page
     token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
@@ -436,11 +452,11 @@ def test_old_excel_formats_protected_and_wrong_files(client):
     client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB781385", "stt": "205"})
     for name in ("coupa_old.xls",):                                           # Excel 97-2003 workbook
         with open(os.path.join(FIXTURES, name), "rb") as fh:
-            page = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), name)},
+            page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), name)},
                                content_type="multipart/form-data").get_data(as_text=True)
         assert "SG10299001" in page and "Billed - Approved" in page and "777.5" in page, name
     # protected (encrypted) workbook: plain explanation
-    r = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"\xd0\xcf\x11\xe0" + b"\0" * 600), "p.xlsx")},
+    r = src_post(client, "/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"\xd0\xcf\x11\xe0" + b"\0" * 600), "p.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
     assert b"the file is protected" in r.data
     # not a Coupa report: says what it saw
@@ -450,7 +466,7 @@ def test_old_excel_formats_protected_and_wrong_files(client):
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)
-    r = client.post("/import/sources", data={"csrf": t, "coupa": (out, "x.xlsx")}, content_type="multipart/form-data",
+    r = src_post(client, "/import/sources", data={"csrf": t, "coupa": (out, "x.xlsx")}, content_type="multipart/form-data",
                     follow_redirects=True)
     assert b"What the import saw: &#34;Report&#34;: 1 row(s), row 1 starts: Customer | Amount" in r.data
     assert b"right file for this box" in r.data
@@ -489,7 +505,7 @@ def test_coupa_rows_saved_only_in_pivot_table(client):
     client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB205", "stt": "205"})
     path = os.path.join(FIXTURES, "coupa_pivot.xlsx")
     with open(path, "rb") as fh:
-        page = client.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), "Coupa Test.xlsx")},
+        page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (io.BytesIO(fh.read()), "Coupa Test.xlsx")},
                            content_type="multipart/form-data").get_data(as_text=True)
     assert "SG10299001" in page and "Billed - Approved" in page and "777.5" in page and "from pivot" in page
     with mock.patch.dict("sys.modules", {"python_calamine": None}), open(path, "rb") as fh:  # openpyxl path too
@@ -521,14 +537,14 @@ def test_report_template_changes(client):
     client.post("/tasks/new", data={"csrf": t, "hawb": "HAWB300", "stt": "300"})
     first = coupa(["Invoice #", "Status", "Bill of Lading", "Dispute Reason", "Extra column"],
                   ["SG300", "Disputed", "HAWB300-1", "Rate", "x"])
-    page = client.post("/import/sources", data={"csrf": t, "coupa": (first, "c1.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (first, "c1.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
     pickled = pickle.load(open(os.path.join(client.application.instance_path, "uploads", token, "parsed.pickle"), "rb"))
     assert not any(sources.hkey("Extra column") in r for r in pickled["coupa"])  # unused columns not kept
     client.post("/import/sources/apply", data={"csrf": t, "token": token})
     renamed = lambda: coupa(["Invoice #", "Status", "BOL"], ["SG300", "Approved", "HAWB300-1"])
-    r = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
+    r = src_post(client, "/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
                     content_type="multipart/form-data", follow_redirects=True)
     assert b"Match columns" in r.data and b"BOL" in r.data  # not recognised yet: asks which column is which
     page = client.get("/import/columns").get_data(as_text=True)
@@ -536,7 +552,7 @@ def test_report_template_changes(client):
     assert "<b>Asset ID - CNU</b>" in page and "<b>Bill of Lading</b>" in page
     client.post("/import/columns", data={"csrf": t, "source": "coupa", "alias_billoflading": "BOL, B/L"})
     assert 'value="BOL, B/L"' in client.get("/import/columns").get_data(as_text=True)
-    page = client.post("/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "coupa": (renamed(), "c2.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     assert "Billed - Approved" in page
     assert "Column &#39;Dispute Reason&#39; is not in this file" in page
@@ -549,7 +565,7 @@ def test_upload_over_limit_explains(tmp_path):
     c = app.test_client()
     login(c, "admin", "ChangeMe123!")
     t = csrf(c, "/import")
-    r = c.post("/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"x" * 5000), "big.xlsx")},
+    r = src_post(c, "/import/sources", data={"csrf": t, "coupa": (io.BytesIO(b"x" * 5000), "big.xlsx")},
                content_type="multipart/form-data", follow_redirects=True)
     assert b"larger than the upload limit" in r.data and b"MAX_UPLOAD_MB" in r.data
 
@@ -624,16 +640,18 @@ def _xlsx_rows(rows):
 
 
 def test_import_preview_converts_origin_and_destination(client):
-    """The preview shows what Origin / Destination codes convert to; a similar header ("Origin") is read
-    as Origin Country with a note, and missing columns are listed."""
+    """The preview shows what Origin / Destination codes convert to; the import first asks about the columns it
+    did not find by name ("Origin" is offered for Origin Country), and columns left out are listed."""
     login(client, "admin", "ChangeMe123!")
     t = csrf(client, "/import")
     f = _xlsx_rows([["STT", "HAWB", "Origin", "Destination country"],
                     ["9001", "TYO100", "NRT", "SIN"], ["9002", "TYO101", "QQX", ""]])
-    page = client.post("/import/sources", data={"csrf": t, "tango": (f, "t.xlsx")},
+    page = src_post(client, "/import/sources", data={"csrf": t, "tango": (f, "t.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
     page = html.unescape(page)
-    assert "Column 'Origin' was read as 'Origin Country'" in page
+    ask = client.match_page
+    assert re.search(r'name="col_tango_origincountry"[^>]*>.*?<option value="2" selected>Origin', ask, re.S)
+    assert 'name="col_tango_stt"' not in ask and 'name="col_tango_hawb"' not in ask   # found by name: not asked
     assert "Japan · APAC" in page and "Singapore · APAC" in page
     assert "Not recognised: add it on Location lookup" in page
     assert "Not in this file, so left empty:" in page and "Lane ID (CTN)" in page
@@ -667,10 +685,16 @@ def test_new_tango_template_match_columns(client):
     with client.application.app_context():
         d = Task.query.filter(Task.data["stt"].as_string() == "70297011599001").one().data
         assert (d["hawb"], d["destination_country"], d["mode"], d["country"]) == ("SIN99001", "NRT", "Air", "Japan")
-    # next file in the same template: no questions
+    # next file in the same template: the saved names are known, so only the columns still missing are asked
     page = client.post("/import/sources", data={"csrf": t, "tango": (new_template("70297011599002"), "tango_v2b.xlsx")},
                        content_type="multipart/form-data").get_data(as_text=True)
-    assert "Match columns" not in page and "70297011599002" in page
+    assert "<h1>Match columns</h1>" in page and 'name="col_tango_stt"' not in page and 'name="col_tango_hawb"' not in page
+    assert 'name="col_tango_assetidcnu"' in page
+    # a file that has every column goes straight to the preview
+    full = [h for h, *_ in __import__("sources").column_list("tango")]
+    page = client.post("/import/sources", data={"csrf": t, "tango": (_xlsx_rows([full, ["70297011599003", "SIN1"] + [""] * (len(full) - 2)]), "full.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "<h1>Match columns</h1>" not in page and "70297011599003" in page
     assert 'value="Shipment STT"' in client.get("/import/columns").get_data(as_text=True)
 
 

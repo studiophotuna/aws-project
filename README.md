@@ -53,13 +53,12 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
   Upload any of them. The column mappings are at the top of `sources.py`.
   - **When a report's template changes**: columns are found by header name (capitals, spaces and punctuation ignored),
-    so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change. If the key
-    columns have **new names**, the import shows a **Match columns** step: the file's header row with a best guess for
-    each tool column (STT, HAWB, …). The confirmed names are saved on **Import > Column names**, so the next file in that
-    template goes straight to the preview. The preview warns when a column that the previous file of that report had is
-    missing.
-    Other columns with a clearly similar header (e.g. "Origin" for Origin Country) are read automatically, with a note
-    in the preview, and columns not in the file are listed. The new tasks table shows what each Origin and Destination
+    so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change.
+    **Every import first asks about the columns it could not find by name, and only those**: the **Match columns**
+    step lists each missing column with a best guess (e.g. "Origin" for Origin Country) or "— not in this file —".
+    The picks are saved on **Import > Column names** and the import goes on to the preview. A file that has every
+    column goes straight to the preview. The preview warns when a column that the previous file of that report had is
+    missing, and lists the columns left empty. The new tasks table shows what each Origin and Destination
     converts to (country · region), or "Not recognised" when it needs a row on the Location lookup page.
   - **Large files**: the monthly Coupa export (~360,000 rows, 84 MB) previews in about 15 seconds; only the columns the
     import uses are kept. Uploads up to 400 MB are accepted; start the tool with `MAX_UPLOAD_MB=600` (for example) to raise it.

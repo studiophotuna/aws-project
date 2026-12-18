@@ -38,7 +38,7 @@ from sources import nice_name
 from sources import cell_text, guess_columns, header_candidates, seen
 from places import place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
-from sources import HEADER_ALIASES, absent_columns, auto_columns
+from sources import HEADER_ALIASES, absent_columns, ask_columns, exact_columns, header_rows
 from models import ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
@@ -834,15 +834,9 @@ def register_routes(app):
 
     def _add_source(files, names, kind, sheets, filename):
         """Rows of one report (only the columns the import uses) plus its header keys for template-change notes."""
-        amap, auto = auto_columns(sheets, kind)
-        saved = dict(HEADER_ALIASES.get(kind, {}))
-        HEADER_ALIASES.setdefault(kind, {}).update(amap)  # similar headers, for this import only
-        try:
-            files[kind] = rows_from_sheets(sheets, SOURCES[kind]["needs"], used_columns(kind))
-            heads = header_keys(sheets, kind)
-        finally:
-            HEADER_ALIASES[kind] = saved
-        files.setdefault("_auto", {})[kind] = auto
+        files[kind] = rows_from_sheets(sheets, SOURCES[kind]["needs"], used_columns(kind))
+        heads = header_keys(sheets, kind)
+        files.setdefault("_auto", {})[kind] = []
         files.setdefault("_heads", {})[kind] = heads
         files.setdefault("_missing", {})[kind] = missing = missing_columns(heads, kind, _last_headers().get(kind))
         files.setdefault("_absent", {})[kind] = [c for c in absent_columns(heads, kind) if c not in missing]
@@ -862,10 +856,10 @@ def register_routes(app):
         return page
 
     def _match_page(token, pending, picks=None):
-        """Ask which column is which for reports whose key columns were not found (a new template)."""
+        """Ask which file column holds each column the import could not find by name (every import)."""
         boxes = []
         for kind, (filename, sheets) in pending.items():
-            cands = header_candidates(sheets)
+            cands = header_rows(sheets, kind)
             pick = (picks or {}).get(kind)
             cand = next((c for c in cands if pick and (c[0], c[1]) == pick), cands[0] if cands else None)
             headers = cand[4] if cand else []
@@ -874,13 +868,15 @@ def register_routes(app):
             examples = [next((cell_text(r[i]) for r in below if i < len(r) and cell_text(r[i])), "")[:24]
                         for i in range(len(headers))]
             needs_found = sum(1 for n in SOURCES[kind]["needs"] if guess.get(n) is not None)
+            ask = set(ask_columns(kind, headers))
             boxes.append({"kind": kind, "label": SOURCES[kind]["label"], "filename": filename, "cands": cands,
                           "cand": cand, "headers": headers, "examples": examples, "seen": seen(sheets),
                           "empty": [(n, (getattr(sheets, "notes", None) or {}).get(n)) for n, rows in sheets
                                     if not rows and (getattr(sheets, "notes", None) or {}).get(n)],
                           "wrong": needs_found == 0,
                           "cols": [(name, hkey_(name), FIELD_BY_KEY[field]["label"] if field in FIELD_BY_KEY else None,
-                                    need, guess.get(name)) for name, field, need, _ in column_list(kind)]})
+                                    need, guess.get(name)) for name, field, need, _ in column_list(kind) if name in ask],
+                          "found": len(column_list(kind)) - len(ask)})
         return render_template("import_match.html", token=token, boxes=boxes)
 
     @app.route("/import/sources", methods=["POST"])
@@ -912,7 +908,13 @@ def register_routes(app):
                 if other and other != kind and other not in files and other not in filled:
                     target = other  # a file put in the wrong box: read it as the report it is
                     flash(f"{f.filename} looks like the {SOURCES[other]['label']}, so it was read as that.", "success")
-            if not find_header(sheets, SOURCES[target]["needs"]):
+            found = find_header(sheets, SOURCES[target]["needs"])
+            if found:
+                si, i, _ = found
+                if ask_columns(target, [cell_text(c) for c in sheets[si][1][i][1]]):
+                    pending[target] = (f.filename, sheets)  # some columns not found by name: ask first
+                    continue
+            else:
                 if any(rows for _, rows in sheets):
                     pending[target] = (f.filename, sheets)  # a new template: ask which column is which
                 else:
@@ -955,17 +957,23 @@ def register_routes(app):
             return _match_page(token, pending, picks)
         errors, added = [], 0
         for kind, (filename, sheets) in pending.items():
-            cands = header_candidates(sheets)
+            cands = header_rows(sheets, kind)
             cand = next((c for c in cands if (c[0], c[1]) == picks.get(kind)), cands[0] if cands else None)
             headers = cand[4] if cand else []
-            chosen = {}
+            ask, chosen = set(ask_columns(kind, headers)), {}
             for name, field, need, _ in column_list(kind):
+                if name not in ask:
+                    continue  # found in the file by its name
                 raw = request.form.get(f"col_{kind}_{hkey_(name)}", "")
                 if raw.isdigit() and int(raw) < len(headers) and headers[int(raw)]:
                     chosen[name] = headers[int(raw)]
                 elif need:
                     errors.append(f"{SOURCES[kind]['label']}: choose the column for {nice_name(name)}.")
-            if len(set(map(hkey_, chosen.values()))) < len(chosen):
+            aliases = HEADER_ALIASES.get(kind, {})
+            in_use = {aliases.get(hkey_(h), hkey_(h)) for h in headers if hkey_(h)} & {
+                hkey_(n) for name, _, _, others in column_list(kind) if name not in ask for n in [name, *others]}
+            picked = [hkey_(h) for h in chosen.values()]
+            if len(set(picked)) < len(picked) or any(aliases.get(k, k) in in_use for k in picked):
                 errors.append(f"{SOURCES[kind]['label']}: each file column can be used for one tool column only.")
             if errors:
                 continue

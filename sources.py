@@ -51,7 +51,7 @@ TANGO_MAP = {
     "project id": "project_id", "origin country": "origin_country", "destination country": "destination_country",
     "lane id (ctn)": "lane_id", "lane id": "lane_id", "mode": "mode", "tango module": "tango_module",
     "file type (over / standard)": "file_type", "file type": "file_type", "cid": "cid",
-    "xre": "xre", "pup": "pup", "fup": "fup",
+    "xre": "xre", "pup": "pup",
 }
 
 # Coupa columns that the Coupa report owns (updated on every upload)
@@ -78,7 +78,7 @@ BILLING_CT_FILL = {
     "country-ref#": "country_ref", "invoice currency": "invoice_currency",
     "billing status group drop down": "billing_status_group", "billing status detail drop down": "billing_status",
     "billing rejection reason": "billing_rejection_reason", "gbs invoice number": "gbs_invoice_number",
-    "gbs comments": "gbs_comment", "coupa status drop down": "coupa_status", "fup": "fup",
+    "gbs comments": "gbs_comment", "coupa status drop down": "coupa_status",
     "stt": "stt", "hawb/hbl": "hawb",
     "last pod": "last_pod_atd", "ath": "last_ath", "spc": "last_spc", "riw": "last_riw",
     "billing windonw close date forumla": "bwc_date", "billing window close date formula": "bwc_date",
@@ -660,6 +660,32 @@ def header_candidates(sheets, limit=6):
             out.append((best[0], si, best[1], name, best[2], best[3]))
     out.sort(key=lambda x: -x[0])
     return [x[1:] for x in out[:limit]]
+
+
+def exact_columns(kind, headers):
+    """Built-in column names found in these headers under their own name or a saved other name."""
+    aliases = HEADER_ALIASES.get(kind, {})
+    keys = {aliases.get(hkey(h), hkey(h)) for h in headers if hkey(h)}
+    return {name for name, _, _, others in column_list(kind) if {hkey(n) for n in [name] + list(others)} & keys}
+
+
+def ask_columns(kind, headers):
+    """Columns to ask about on the Match columns step: every column the import uses that is not in the file
+    under a known name. Empty means the import can go straight to the preview."""
+    found = exact_columns(kind, headers)
+    return [name for name, _, _, _ in column_list(kind) if name not in found]
+
+
+def header_rows(sheets, kind):
+    """Header row choices for the Match columns step, the row with the report's key columns first."""
+    cands = header_candidates(sheets)
+    found = find_header(sheets, SOURCES[kind]["needs"])
+    if found:
+        si, i, _ = found
+        cands = [c for c in cands if (c[0], c[1]) != (si, i)]
+        cands.insert(0, (si, i, sheets[si][0], sheets[si][1][i][0],
+                         [cell_text(c).replace("\n", " ").strip() for c in sheets[si][1][i][1]]))
+    return cands
 
 
 def auto_columns(sheets, kind):
