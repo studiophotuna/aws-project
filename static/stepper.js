@@ -25,6 +25,14 @@
     });
   }
 
+  // Is this field mandatory now? "unbilled" / "billed" follow the GBS Invoice Number on the form.
+  function needed(l) {
+    const rule = l.dataset.required; if (!rule) return false;
+    const inv = form.querySelector("[name=gbs_invoice_number]") || [...form.querySelectorAll("label[data-label]")].find(x => x.dataset.label === "GBS Invoice Number")?.querySelector("input");
+    const billed = !!(inv && inv.value.trim());
+    return rule === "always" || (rule === "unbilled" && !billed) || (rule === "billed" && billed);
+  }
+
   function buildReview() {
     const box = document.getElementById("review");
     box.textContent = "";
@@ -42,7 +50,8 @@
       fieldsOf(s).forEach(l => {
         const dt = document.createElement("dt"); dt.textContent = l.dataset.label;
         const dd = document.createElement("dd"); dd.textContent = valueOf(inputOf(l)) || "—";
-        if (!valueOf(inputOf(l))) dd.className = "empty";
+        if (!valueOf(inputOf(l))) dd.className = needed(l) ? "empty needed" : "empty";
+        if (!valueOf(inputOf(l)) && needed(l)) dd.textContent = "— required";
         const pair = document.createElement("div");
         pair.append(dt, dd);
         dl.appendChild(pair);

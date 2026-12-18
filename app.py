@@ -26,7 +26,9 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
+from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required
 from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
+from formulas import SLA_RULE, set_sla_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
 from sources import detect as detect_source
 from sources import EXCEL_TYPES, find_header, read_sheets
@@ -85,6 +87,8 @@ def create_app(test_config=None):
         # Refresh calculated columns (BWC rule, built-in airport/country table)
         rule = db.session.get(AppSetting, "bwc_rule")
         set_bwc_rule(rule.value if rule else None)
+        rule = db.session.get(AppSetting, "sla_rule")
+        set_sla_rule(rule.value if rule else None)
         lookup = DestinationLookup.as_dict()
         for t in Task.query.all():
             d = dict(t.data or {})
@@ -260,11 +264,16 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
         if first:
             return [f"STT: '{values['stt'].strip()}' is already used by task #{first.id}. "
                     "STT is the identifier, so only the first entered task is kept."]
+    from_import = warnings is not None
+    changed = False
     for f in FIELDS:
         key = f["key"]
-        if key not in values or not editable_by(f, user.role):
+        # auto fields (GBS Inv Date) are read only on the form but an import may fill them
+        if key not in values or not (editable_by(f, user.role) or (f.get("auto") and from_import and user.is_lead)):
             continue
         raw = (values.get(key) or "").strip()
+        if key == "stt" and str(data.get("stt") or "").strip():
+            continue  # STT is the identifier: it cannot be changed once the task has one
         if f["type"] == "date" and raw.upper() in NA_VALUES:
             raw = "NA"
         elif key == "posting_month" and raw:
@@ -290,7 +299,7 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
             except ValueError:
                 (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not a number")
                 continue
-        elif f["type"] == "select" and raw and f["options"] and raw not in f["options"]:
+        elif f["type"] == "select" and raw and f["options"] and raw not in f["options"] and f.get("strict", True):
             (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not one of the allowed values")
             continue
         old = data.get(key, "") or ""
@@ -307,9 +316,20 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
             db.session.add(AuditLog(task_id=task.id, user_id=user.id, field=key,
                                     old_value=old, new_value=raw))
             data[key] = raw
+            changed = True
     if errors:
         return errors
-    if stamp:  # imports keep the "Updated as of" date from the file when it has one
+    # GBS Inv Date: today when a GBS Invoice Number is entered (unless the import brought the date), cleared with it
+    old_inv = str((task.data or {}).get("gbs_invoice_number") or "").strip()
+    new_inv = str(data.get("gbs_invoice_number") or "").strip()
+    old_date = (task.data or {}).get("gbs_inv_date") or ""
+    if new_inv != old_inv and data.get("gbs_inv_date", "") == old_date:
+        auto = date.today().isoformat() if new_inv else ""
+        if auto != old_date:
+            db.session.add(AuditLog(task_id=task.id, user_id=user.id, field="gbs_inv_date",
+                                    old_value=old_date, new_value=auto))
+            data["gbs_inv_date"] = auto
+    if stamp and changed:  # "Updated as of" moves only when something changed; imports keep the file's date
         data["updated_as_of"] = date.today().isoformat()
     elif _safe_date(values.get("updated_as_of")):
         data["updated_as_of"] = _safe_date(values["updated_as_of"]).isoformat()
@@ -448,6 +468,8 @@ def register_routes(app):
                 "FIELD_BY_KEY": FIELD_BY_KEY, "LIST_COLUMNS": LIST_COLUMNS,
                 "STATUSES": STATUSES, "display_value": display_value,
                 "editable_by": editable_by, "bwc_status": bwc_status,
+                "SLA_ALERT": SLA_ALERT, "SLA_LEVELS": SLA_LEVELS, "REQUIRED_NOTE": REQUIRED_NOTE,
+                "ERROR_CODES": ERROR_CODES,
                 "STEPS": STEPS, "readonly_note": readonly_note, "task_locked": task_locked, "LOCK_STATUS": LOCK_STATUS, "ROLES": ROLES, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
@@ -617,6 +639,14 @@ def register_routes(app):
                 db.session.add(AuditLog(task_id=task.id, user_id=current_user.id, field="status",
                                         old_value=task.status, new_value=new_status))
                 task.status = new_status
+            # Mandatory fields: checked on the final Save (and when the task is marked Completed).
+            # "Save progress" keeps a half-done task and lists what is still needed.
+            missing = [] if errors else missing_required(task.data or {})
+            mine = [f for f in missing if editable_by(f, current_user.role)]
+            others_missing = [f for f in missing if f not in mine]
+            finishing = request.form.get("finish") == "1" or task.status == "Completed"
+            if finishing and mine:
+                errors = [f"{f['label']}: {REQUIRED_NOTE[f['required']].lower()}." for f in mine]
             if errors:
                 db.session.rollback()
                 for e in errors:
@@ -634,6 +664,12 @@ def register_routes(app):
                       f"{', '.join(merged)} were kept.", "success")
             else:
                 flash("Saved.", "success")
+            if mine:
+                flash("Saved as work in progress. Still required before the final Save: "
+                      + ", ".join(f["label"] for f in mine) + ".", "warn")
+            if others_missing:
+                flash("Still missing (filled from the reports, or by an Admin / Team Lead): "
+                      + ", ".join(f["label"] for f in others_missing) + ".", "warn")
             return redirect(url_for("edit_task", task_id=task.id, step=requested_step()))
         history = AuditLog.query.filter_by(task_id=task.id).order_by(AuditLog.at.desc()).limit(50).all()
         return render_template("task.html", task=task, form=None, history=history,
@@ -1153,21 +1189,31 @@ def register_routes(app):
         """Admin: how BWC is calculated when a task has no Billing Window Close Date."""
         admin_required()
         if request.method == "POST":
-            set_bwc_rule({"base": request.form.get("base"), "days": request.form.get("days")})
-            row = db.session.get(AppSetting, "bwc_rule") or AppSetting(key="bwc_rule")
-            row.value = dict(BWC_RULE)
+            if request.form.get("what") == "sla":
+                set_sla_rule({k: request.form.get(k) for k in SLA_RULE})
+                row = db.session.get(AppSetting, "sla_rule") or AppSetting(key="sla_rule")
+                row.value = dict(SLA_RULE)
+                done = "SLA days saved. Priority and RISK were recalculated for every task."
+            else:
+                set_bwc_rule({"base": request.form.get("base"), "days": request.form.get("days")})
+                row = db.session.get(AppSetting, "bwc_rule") or AppSetting(key="bwc_rule")
+                row.value = dict(BWC_RULE)
+                done = (f"BWC rule saved: {dict(BWC_BASES)[BWC_RULE['base']]} + {BWC_RULE['days']} days. "
+                        "Every task without a Billing Window Close Date was recalculated.")
             db.session.add(row)
             for t in Task.query.all():
                 recalc(t)
             db.session.commit()
-            flash(f"BWC rule saved: {dict(BWC_BASES)[BWC_RULE['base']]} + {BWC_RULE['days']} days. "
-                  "Every task without a Billing Window Close Date was recalculated.", "success")
+            flash(done, "success")
             return redirect(url_for("bwc_rule"))
         tasks = Task.query.all()
         counts = {"billing_ct": sum(1 for t in tasks if (t.data or {}).get("bwc_basis", "").startswith("From")),
                   "calculated": sum(1 for t in tasks if (t.data or {}).get("bwc_basis", "").startswith("Calculated")),
                   "waiting": sum(1 for t in tasks if not (t.data or {}).get("bwc"))}
-        return render_template("bwc_rule.html", bases=BWC_BASES, rule=BWC_RULE, counts=counts)
+        sla = {name: sum(1 for t in tasks if (t.data or {}).get("priority") == name) for name, _, _ in SLA_LEVELS}
+        sla["none"] = sum(1 for t in tasks if not (t.data or {}).get("priority"))
+        return render_template("bwc_rule.html", bases=BWC_BASES, rule=BWC_RULE, counts=counts, sla_rule=SLA_RULE,
+                               sla_counts=sla)
 
     @app.errorhandler(413)
     def too_large(_e):
@@ -1210,8 +1256,11 @@ def write_tracker_sheet(ws, tasks):
         for col, v in enumerate(values, start=1):
             c = ws.cell(row=r, column=col, value=v)
             key = FIELDS[col - 1]["key"] if col <= len(FIELDS) else None
-            red = key == "priority" and v == "Priority Upload"
-            c.font = Font(name="Arial", size=10, color="FF0000" if red else "000000")
+            if key == "priority" and v in SLA_COLOUR:  # SLA alert colour
+                c.fill = PatternFill("solid", fgColor=SLA_COLOUR[v])
+                c.font = Font(name="Arial", size=10, bold=True, color="000000" if v == "Priority" else "FFFFFF")
+            else:
+                c.font = Font(name="Arial", size=10, color="000000")
             c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=(col == 1))
             c.border = box
             if isinstance(v, (date, datetime)):

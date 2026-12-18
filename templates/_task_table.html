@@ -32,6 +32,8 @@
           {% if k == 'bwc' %}
             {% set st = bwc_status(d.get('bwc')) %}
             <td data-v="{{ v }}" data-g="{{ st }}">{% if v %}<span class="bwc {{ {'Closed': 'closed', 'Open': 'open'}.get(st, 'soon') }}" title="{{ st }}">{{ v }}</span>{% endif %}</td>
+          {% elif k == 'priority' and v in SLA_ALERT %}
+            <td data-v="{{ v }}"><span class="sla sla-{{ SLA_ALERT[v]|lower|replace(' ', '-') }}" title="{{ SLA_ALERT[v] }} · {{ d.get('sla_basis', '') }}">{{ v }}</span></td>
           {% else %}
             <td data-v="{{ v }}">{{ v }}</td>
           {% endif %}

@@ -21,7 +21,7 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | Manual update PIC | PIC |
 | Workload allocation (PIC, Week, WL Date) | admin (Week calculated) |
 | Manual updated PIC handling per task | PIC (*Updated as of* stamped automatically on save) |
-| External lookup (Coupa Status, AWS Payment Month) | PIC (drop-downs) |
+| External lookup (Coupa Status, Coupa Comments, AWS Payment Month) | Coupa report / Coupa - Payee Central report (Admin or Team Lead can edit) |
 | Tango source / Tango Retrieval | imported from Tango CSV/Excel, admin can edit |
 | Billing Window Close Date | imported from its separate file (Import → match on HAWB/Project ID to update existing tasks) |
 | Possible formula based on Destination (Region, Country Abbreviation, Country) | calculated from the Location lookup table |
@@ -29,16 +29,29 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | Tango Source cannot be downloaded / Manual input only | PIC |
 
 - Dates are entered and shown as **DD/MM/YYYY**.
+- **Priority (SLA)** is calculated from the days since Last POD / ATD (to today, or to the GBS Inv Date once billed):
+  On time (GREEN, up to 10 days), Priority (AMBER, >10), High Priority (RED, >14), 1st Escalation (WARNING BWC, >70),
+  2nd Escalation (BWC, >80), 3rd Escalation (BEYOND BWC, >90). The day limits are set on **BWC & SLA rules**.
+  Priority shows as a coloured badge in the task list, on the task page and in the Excel output.
+- **Automatic GBS billing columns**: GBS Inv Date = the day the GBS Invoice Number is entered (cleared if removed);
+  Updated as of = the day details change; Billing Status = Billed / Unbilled from the GBS Invoice Number;
+  Risk = YES when more than 70 days from POD (the 1st Escalation limit); FUP = HAWB. STT cannot be edited once created.
+- **Mandatory fields** (red *): Supplier Voucher, Country Ref, Asset ID - CNU, PUP, Lane ID (CTN) always; Billing
+  Rejection Reason (error code, list on the task page) and GBS Comment while unbilled; Document Number, Amount Billed by
+  Country and Amount Billed to AWS once billed. **Save progress** always saves (with a reminder); the final **Save**
+  (or setting the status to Completed) asks for the ones the user can fill. Columns filled by reports are only reminded.
 - **Import source reports** (Import page) with a preview before anything is saved:
   1. **Tango landing page** (main) creates one task per STT; an STT already in the tool only gets its empty Tango columns filled.
   2. **Coupa report** (main) updates Coupa Status, GBS Invoice Number, Billing Rejection Reason, GBS Inv Date,
-     AWS Payment Month (from "Inv Month", as the month number: Oct = 10), Amount Billed to AWS (from "Total") and
+     Amount Billed to AWS (from "Total") and
      **Coupa Comments** (from "Comments"; a column added after the tracker columns). Matched on GBS Invoice Number or on
      the HAWB at the start of "Bill of Lading"; it fills PUP (from "Pick Up Date") only if empty.
-  3. **Billing CT (SBI) report** (optional) only fills columns that are still empty, matched on STT or HAWB
+  3. **Coupa - Payee Central report** (optional) sets **AWS Payment Month** (the month number of "Payment Date":
+     Oct = 10), matched on "Invoice #" = GBS Invoice Number.
+  4. **Billing CT (SBI) report** (optional) only fills columns that are still empty, matched on STT or HAWB
      ("Country-Doc#" fills Supplier Voucher). Its shifted columns
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.
-  Upload any one, two or all three. The column mappings are at the top of `sources.py`.
+  Upload any of them. The column mappings are at the top of `sources.py`.
   - **When a report's template changes**: columns are found by header name (capitals, spaces and punctuation ignored),
     so moved columns, new extra columns, a header row lower down or a renamed/added sheet need no change. If the key
     columns have **new names**, the import shows a **Match columns** step: the file's header row with a best guess for

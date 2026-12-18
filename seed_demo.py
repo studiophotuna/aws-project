@@ -79,8 +79,9 @@ def build(reset=False):
             dest = rnd.choice(["AU", "AU", "SG", "JP", "IN", "KR", "DE", "IE", "GB", "US"])
             prefix = {"SG": "SIN", "AU": "SYD", "CN": "SHA", "MY": "KUL", "TW": "TPE"}[origin]
             hawb = f"{prefix}{rnd.randint(10000, 99999):05d}"
-            pup = today - timedelta(days=rnd.randint(60, 150))
-            pod = pup + timedelta(days=rnd.randint(2, 9))
+            # POD spread over every SLA level (On time .. 3rd Escalation)
+            pod = today - timedelta(days=[4, 8, 12, 13, 20, 35, 50, 74, 85, 96][i % 10] + rnd.randint(0, 2))
+            pup = pod - timedelta(days=rnd.randint(2, 9))
             # Billing window: a mix of closed, closing within 7 days and open
             bwc = today + timedelta(days=[-12, -3, 2, 5, 6, 15, 30, 45, 60, 80][i % 10] + rnd.randint(0, 2))
             assigned = i % 7 != 6          # a few unassigned tasks to allocate
@@ -88,12 +89,11 @@ def build(reset=False):
             wl = today - timedelta(days=rnd.randint(1, 40)) if pic else None
             cs = coupa[i % len(coupa)] if pic else ""
             billed = cs.startswith("Billed")
-            gbs_date = wl + timedelta(days=rnd.randint(5, 30)) if billed and wl else None
+            gbs_date = min(today, pod + timedelta(days=rnd.randint(3, 20))) if billed and wl else None
             voucher = str(1500700000 + rnd.randint(1000, 99999))
             amount = round(rnd.uniform(350, 4800), 2)
             inv_date = gbs_date - timedelta(days=1) if gbs_date else None
             data = {
-                "priority": "Priority Upload" if i % 5 == 1 else rnd.choice(["", "", "High", "Medium", "Low"]),
                 "manual_coupa_submission_date": iso(gbs_date + timedelta(days=2)) if gbs_date and i % 3 == 0 else "",
                 "pic_manual_creation_upload": "Yes" if i % 4 == 0 else "",
                 "gbs_inv_date": iso(gbs_date),
@@ -101,17 +101,14 @@ def build(reset=False):
                 "supplier_voucher": voucher if billed else "",
                 "country_ref": f"{dest}-{rnd.randint(1000, 9999)}" if billed else "",
                 "invoice_currency": "USD" if dest not in ("AU", "SG") else rnd.choice(["USD", "AUD" if dest == "AU" else "SGD"]),
-                "risk": "High" if bwc < today + timedelta(days=7) and not billed else rnd.choice(["", "Low", "Medium"]),
                 "billing_status_group": "Billed" if billed else ("Not billed" if pic else ""),
-                "billing_status": {"Billed - Approved": "Billed and Approved", "Billed - Disputed": "Billed - Disputed",
-                                   "Billed - Pending Approval": "Pending approval", "Billed - Draft": "Draft"}.get(cs, ""),
-                "billing_rejection_reason": "Out of billing window" if cs == "Billed - Disputed" else "",
+                "billing_rejection_reason": "" if billed else (rnd.choice(["MPOD", "MCNU", "MVREF", "MINV", "HAND"]) if pic else ""),
                 "gbs_invoice_number": f"SG10{rnd.randint(200000, 299999)}" if billed else "",
                 "gbs_comment": rnd.choice(COMMENTS_GBS) if pic else "",
                 "country_comments": rnd.choice(COMMENTS_COUNTRY) if billed else "",
                 "date_contact_countries": iso(gbs_date - timedelta(days=2)) if gbs_date and i % 2 else "",
                 "coupa_status": cs,
-                "aws_payment_month": f"{(gbs_date or today).year}{(gbs_date or today).month:02d}" if cs == "Billed - Approved" else "",
+                "aws_payment_month": str((gbs_date or today).month) if cs == "Billed - Approved" else "",
                 "fup": hawb,
                 "stt": str((70297011540000 if origin == "SG" else 3690016360000) + 1000 + i * 37),  # unique: STT is the identifier
                 "hawb": hawb,

@@ -373,3 +373,16 @@ a.banner:hover { filter: brightness(1.06); }
 .col-tag { display: inline-block; margin-left: 6px; font-weight: 500; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; white-space: nowrap; }
 .field-note { display: block; margin-top: 4px; font-size: 12px; }
 .warn-text { color: var(--orange); }
+/* Required fields and SLA priority */
+.req { color: var(--red); font-weight: 700; }
+.review dd.needed { color: var(--red); font-weight: 600; }
+.sla { display: inline-block; padding: 1px 8px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 12px; white-space: nowrap; }
+input.ro.sla { border-radius: 8px; font-size: 14px; }
+.sla.sla-green, input.ro.sla-green { background: #2e7d32; color: #fff; border-color: #2e7d32; }
+.sla.sla-amber, input.ro.sla-amber { background: #f0a500; color: #1d2433; border-color: #f0a500; }
+.sla.sla-red, input.ro.sla-red { background: #c62828; color: #fff; border-color: #c62828; }
+.sla.sla-warning-bwc, input.ro.sla-warning-bwc { background: #d9730d; color: #fff; border-color: #d9730d; }
+.sla.sla-bwc, input.ro.sla-bwc { background: #8e1b1b; color: #fff; border-color: #8e1b1b; }
+.sla.sla-beyond-bwc, input.ro.sla-beyond-bwc { background: #3b0a0a; color: #fff; border-color: #3b0a0a; }
+details.codes { margin-top: 14px; } details.codes summary { cursor: pointer; font-weight: 600; }
+details.codes td:first-child { white-space: nowrap; }

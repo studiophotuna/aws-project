@@ -23,7 +23,7 @@ GROUPS = {
     "manual_pic":       {"label": "Manual update PIC",                            "source": "pic"},
     "workload":         {"label": "Workload allocation",                          "source": "admin"},
     "pic_task":         {"label": "Manual updated PIC handling per task",         "source": "pic"},
-    "external_lookup":  {"label": "External lookup",                              "source": "pic"},
+    "external_lookup":  {"label": "External lookup",                              "source": "import"},
     "tango_source":     {"label": "Tango source",                                 "source": "import"},
     "tango_retrieval":  {"label": "Tango Retrieval",                              "source": "import"},
     "destination":      {"label": "Possible formula based on Destination",        "source": "formula"},
@@ -32,7 +32,58 @@ GROUPS = {
 }
 
 LEVELS = ["High", "Medium", "Low"]
-PRIORITIES = ["Priority Upload"] + LEVELS
+# Priority follows the SLA from the POD date (Last POD / ATD): label, alert tag, CSS / Excel colour.
+# The day limits are set on Admin > BWC & SLA rules (formulas.SLA_RULE).
+SLA_LEVELS = [
+    ("On time", "GREEN", "2E7D32"),
+    ("Priority", "AMBER", "F0A500"),
+    ("High Priority", "RED", "C62828"),
+    ("1st Escalation", "WARNING BWC", "D9730D"),
+    ("2nd Escalation", "BWC", "8E1B1B"),
+    ("3rd Escalation", "BEYOND BWC", "3B0A0A"),
+]
+PRIORITIES = [label for label, _, _ in SLA_LEVELS]
+SLA_ALERT = {label: alert for label, alert, _ in SLA_LEVELS}
+SLA_COLOUR = {label: colour for label, _, colour in SLA_LEVELS}
+# Billing Rejection Reason: the AWS error codes (stored as the code, shown with the definition)
+ERROR_CODES = [
+    ("MCNU", "Missing Asset ID(s) in Container Number (CNU) field."),
+    ("MCID", "Missing CID Partner ID."),
+    ("MWCO", "Missing WCO value. The WCO field contains the Destination Site Code and must be populated."),
+    ("MWON", "Missing Work Order Number."),
+    ("MCTN", "Missing CTN"),
+    ("MSCO", "Missing SCO"),
+    ("MCCO", "Missing CCO"),
+    ("MVREF", "Missing Various Reference"),
+    ("NSGCT", "Non-GBS Invoice, incorrectly billed to SG CT."),
+    ("MINV", "Missing Country Invoice"),
+    ("IINV", "Invalid Country Invoice"),
+    ("HAND", "Handover Shipment"),
+    ("MPOD", "Missing delivery date: POD, ATH, or SPC depending on leg."),
+    ("ICHG", "Invalid Charge Code / Amount"),
+    ("ICID", "Invalid CID Partner ID."),
+    ("ICUR", "Invalid Currency, all AWS invoices must be in USD."),
+    ("IFUP", "Invalid FUP (structure/content of FUP field does not match expected HAWB)."),
+    ("ILPC", "Invalid Lane Pair Combination. The Lane ID and Orig/Dest country pairs do not match."),
+    ("ILID", "Invalid or missing Lane ID."),
+    ("IPID", "Invalid or missing Project ID."),
+    ("MCTS", "Missing CTS value. The CTS field contains the Origin Site Code and must be populated."),
+    ("MFUP", "Missing expected FUP (HAWB from main leg)."),
+    ("MPUP", "Missing pickup date: PUP, SDV, or DTH depending on leg."),
+    ("UCHG", "Unknown Charge Code / Amount"),
+    ("VPID-IXRE", "Valid Project ID, invalid XREF; the WWAWSD Project ID is present, however the XREF field is incorrect."),
+    ("VPID-MXRE", "Valid Project ID, missing XREF; WWAWSD files require the XREF field to contain the actual Project ID."),
+    ("IPID-VXRE", "All delivery leg invoices must have a Project ID of WWAWSD. XREF field is valid in this case."),
+    ("IDPC", "Invalid Departure Country. The country code indicated in the \"DepartureCountry\" field is invalid."),
+    ("IDTC", "Invalid Destination Country. The country code indicated in the \"DestinationCountry\" field is invalid."),
+    ("IICT", "Invalid invoice count. Too many active invoices for the given leg. One or more invoices need to be cancelled."),
+    ("IPCS", "Invalid Pieces count to Rack count in \"Container Number (CNU)\" field."),
+    ("ISTC", "Invalid Storage Charge Description."),
+    ("MPCS", "Missing \"Pieces\" count for Racks shipment."),
+    ("MCWT", "Missing Charge Weight for VMI shipment."),
+    ("MHAWB", "Missing HAWB."),
+]
+ERROR_CODE_TEXT = dict(ERROR_CODES)
 MONTH_NUMBERS = [str(m) for m in range(1, 13)]  # Posting Month, as in the tracker (9 = September)
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
@@ -43,16 +94,19 @@ FILE_TYPES = ["Over", "Standard", "Handover", "Consol House"]
 MODES = ["Air", "Ocean", "Road", "Courier"]
 
 
-def F(key, label, group, type="text", options=None, formula=False, pattern=None, hint=None):
+def F(key, label, group, type="text", options=None, formula=False, pattern=None, hint=None, **extra):
+    """extra: required ("always" | "unbilled" | "billed"), auto (filled by the tool or an import, read only on the
+    form), source (who fills it, instead of the group's), strict=False (a select that keeps other imported values),
+    option_text ({value: text shown})."""
     return {"key": key, "label": label, "group": group, "type": type,
-            "options": options or [], "formula": formula, "pattern": pattern, "hint": hint}
+            "options": options or [], "formula": formula, "pattern": pattern, "hint": hint, **extra}
 
 
 FIELDS = [
     # Formulated
     F("bwc", "BWC", "formulated", "date", formula=True),  # = Billing Window Close Date
     # Manual update PIC
-    F("priority", "Priority", "manual_pic", "select", PRIORITIES),
+    F("priority", "Priority", "manual_pic", "select", PRIORITIES, formula=True),  # SLA from the POD date
     F("manual_coupa_submission_date", "Manual Coupa Submission date", "manual_pic", "date"),
     F("pic_manual_creation_upload", "PIC Manual Creation and Upload", "manual_pic"),
     # Formulated
@@ -62,34 +116,35 @@ FIELDS = [
     F("week", "Week", "workload", formula=True),        # ISO week of WL Date
     F("wl_date", "WL Date", "workload", "date", formula=True),  # set through allocation
     # Manual updated PIC handling per task
-    F("gbs_inv_date", "GBS Inv Date", "pic_task", "date"),
+    F("gbs_inv_date", "GBS Inv Date", "pic_task", "date", auto=True),  # set when the GBS Invoice Number is filled
     F("updated_as_of", "Updated as of", "pic_task", "date", formula=True),  # stamped on save
-    F("supplier_voucher", "Supplier Voucher", "pic_task"),
-    F("country_ref", "Country - Ref #", "pic_task"),
+    F("supplier_voucher", "Supplier Voucher", "pic_task", required="always"),
+    F("country_ref", "Country - Ref #", "pic_task", required="always"),
     F("invoice_currency", "Invoice Currency", "pic_task"),
-    F("risk", "RISK", "pic_task", "select", LEVELS),
+    F("risk", "RISK", "pic_task", "select", ["YES", "NO"], formula=True),  # YES after 70 days from POD
     F("billing_status_group", "Billing Status Group", "pic_task"),
-    F("billing_status", "Billing Status", "pic_task"),
-    F("billing_rejection_reason", "Billing Rejection Reason", "pic_task", "textarea"),
+    F("billing_status", "Billing Status", "pic_task", "select", ["Billed", "Unbilled"], formula=True),
+    F("billing_rejection_reason", "Billing Rejection Reason", "pic_task", "select", [c for c, _ in ERROR_CODES],
+      required="unbilled", strict=False, option_text={c: f"{c} - {t}" for c, t in ERROR_CODES}),
     F("gbs_invoice_number", "GBS Invoice Number", "pic_task"),
-    F("gbs_comment", "GBS Comment", "pic_task", "textarea"),
+    F("gbs_comment", "GBS Comment", "pic_task", "textarea", required="unbilled"),
     F("country_comments", "Country Comments (SG E-BILL)", "pic_task", "textarea"),
     F("date_contact_countries", "Date of contact to countries (SG E-BILL)", "pic_task", "date"),
     # External lookup
     F("coupa_status", "Coupa Status Drop Down", "external_lookup", "select", COUPA_STATUSES),
     F("aws_payment_month", "AWS Payment Month", "external_lookup", pattern=r"[1-9]|1[0-2]|20\d\d(0[1-9]|1[0-2])",
-      hint="Month number, e.g. 10 for October (from Coupa Inv Month); YYYYMM such as 202611 is also accepted"),
+      hint="Month number, e.g. 10 for October (from the Coupa - Payee Central report); YYYYMM such as 202611 is also accepted"),
     # Tango source
-    F("fup", "FUP", "tango_source"),
-    F("stt", "STT", "tango_source"),
+    F("fup", "FUP", "tango_source", formula=True),  # same as the HAWB
+    F("stt", "STT", "tango_source"),                # the identifier: set when the task is created, then read only
     F("hawb", "HAWB", "tango_source"),
-    F("asset_id_cnu", "Asset ID - CNU", "tango_source"),
+    F("asset_id_cnu", "Asset ID - CNU", "tango_source", required="always"),
     F("xre", "XRE", "tango_source"),
     F("project_id", "Project ID", "tango_source"),
-    F("pup", "PUP", "tango_source", "date"),
+    F("pup", "PUP", "tango_source", "date", required="always"),
     F("origin_country", "Origin country", "tango_source"),
     F("destination_country", "Destination country", "tango_source"),
-    F("lane_id", "Lane ID (CTN)", "tango_source"),
+    F("lane_id", "Lane ID (CTN)", "tango_source", required="always"),
     F("mode", "Mode", "tango_source", "select", MODES),
     # Tango Retrieval
     F("tango_module", "Tango Module", "tango_retrieval"),
@@ -107,17 +162,17 @@ FIELDS = [
     F("country", "Country", "destination", formula=True),
     # Tango Source cannot be downloaded / Manual input only
     F("country_invoicing_date", "Country Invoicing Date", "manual_only", "date"),
-    F("invoicing_partner_name", "Invoicing Partner Name", "manual_only"),
-    F("invoicing_partner_id", "Invoicing Partner ID", "manual_only"),
+    F("invoicing_partner_name", "Invoicing Partner Name", "manual_only", source="import"),  # from Billing CT
+    F("invoicing_partner_id", "Invoicing Partner ID", "manual_only", source="import"),
     F("sg_ct_debtor_code", "SG CT Debtor code", "manual_only"),
     F("sg_ct_debtor_name", "SG CT Debtor Name", "manual_only"),
-    F("document_number", "Document Number (IP number)", "manual_only"),
+    F("document_number", "Document Number (IP number)", "manual_only", required="billed"),
     F("reference_document_number", "Reference document number", "manual_only"),
     F("document_date", "Document Date", "manual_only", "date"),
     F("posting_month", "Posting Month Drop down", "manual_only", "select", MONTH_NUMBERS),
     F("posting_year", "Posting Year", "manual_only", "number"),
-    F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number"),
-    F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number"),
+    F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number", required="billed"),
+    F("amount_billed_to_aws", "Amount Billed to AWS", "manual_only", "number", required="billed"),
     # Added after the tracker columns: Coupa report "Comments" (shown on the form with Coupa Status)
     F("coupa_comments", "Coupa Comments", "external_lookup", "textarea"),
     # Added after the tracker columns: the Location lookup applied to Origin country
@@ -180,14 +235,34 @@ LIST_COLUMNS = ["stt", "bwc", "priority", "pic", "week", "wl_date", "hawb", "pro
                 "gbs_invoice_number", "destination_country", "coupa_status"]
 
 
+def field_source(field):
+    return field.get("source") or GROUPS[field["group"]]["source"]
+
+
 def editable_by(field, role):
-    """Can a user with this role type into this field?"""
-    if field["formula"]:
+    """Can a user with this role type into this field on the task form?"""
+    if field["formula"] or field.get("auto"):
         return False
-    source = GROUPS[field["group"]]["source"]
     if role in ("admin", "team_lead"):
         return True
-    return source == "pic"
+    return field_source(field) == "pic"
+
+
+REQUIRED_NOTE = {"always": "Required",
+                 "unbilled": "Required while there is no GBS Invoice Number (unbilled)",
+                 "billed": "Required once the GBS Invoice Number is filled (billed)"}
+
+
+def required_now(field, data):
+    """Is this field mandatory for a task with these values?"""
+    rule = field.get("required")
+    billed = bool(str(data.get("gbs_invoice_number") or "").strip())
+    return rule == "always" or (rule == "unbilled" and not billed) or (rule == "billed" and billed)
+
+
+def missing_required(data):
+    """Mandatory fields that are empty for this task, in column order."""
+    return [f for f in FIELDS if required_now(f, data) and not str(data.get(f["key"]) or "").strip()]
 
 
 # The task page is a step-by-step flow. Steps follow the tracker's column order:
@@ -210,8 +285,15 @@ def readonly_note(field):
     """Short hover note explaining why a field is locked."""
     if field["key"] in ("pic", "wl_date"):
         return "Set on the Allocate page"
+    if field["key"] == "priority":
+        return "Set automatically from the SLA (days since the POD date)"
+    if field["key"] == "fup":
+        return "Same as the HAWB"
+    if field["key"] == "gbs_inv_date":
+        return "Filled automatically when the GBS Invoice Number is entered (or from the Coupa report)"
     if field["formula"]:
         return "Calculated automatically"
-    if GROUPS[field["group"]]["source"] == "import":
-        return "Imported from Tango (admin can edit)"
+    if field_source(field) == "import":
+        src = {"external_lookup": "the Coupa reports", "manual_only": "the Billing CT report"}.get(field["group"], "Tango")
+        return f"Filled from {src} (Admin or Team Lead can edit)"
     return "Read only"

@@ -16,6 +16,7 @@
           <span class="status s-{{ task.status|lower|replace(' ', '-') }}">{{ task.status }}</span>
           <span>PIC <b>{{ task.pic.display_name if task.pic else 'Unassigned' }}</b></span>
           {% if d.get('hawb') %}<span>HAWB <b>{{ d.get('hawb') }}</b></span>{% endif %}
+          {% if d.get('priority') %}<span>Priority <b class="sla sla-{{ SLA_ALERT[d.get('priority')]|lower|replace(' ', '-') }}" title="{{ d.get('sla_basis') }}">{{ d.get('priority') }} · {{ SLA_ALERT[d.get('priority')] }}</b></span>{% endif %}
           {% if d.get('bwc') %}{% set st = bwc_status(d.get('bwc')) %}<span>BWC <b class="bwc {{ {'Closed': 'closed', 'Open': 'open'}.get(st, 'soon') }}">{{ display_value('bwc', d.get('bwc')) }}</b></span>{% endif %}
         </div>
         {% endif %}
@@ -42,13 +43,17 @@
         {% for f in s.fields %}
           {% set stored = d.get(f.key) %}
           {% set value = form[f.key] if form and f.key in form else display_value(f.key, stored) %}
-          <label class="{{ 'wide' if f.type == 'textarea' }}" data-label="{{ f.label }}"><span class="lab">{{ f.label }}</span>
-            {% if locked or not editable_by(f, current_user.role) %}
-              <input value="{{ value }}" readonly class="ro" title="{{ 'Locked: Billed - Approved' if locked else (d.get('bwc_basis') if f.key == 'bwc' and d.get('bwc_basis') else readonly_note(f)) }}">
-              {% if f.key == 'bwc' and d.get('bwc_basis') %}<small class="hint field-note">{{ d.get('bwc_basis') }}</small>{% endif %}
+          <label class="{{ 'wide' if f.type == 'textarea' or f.option_text }}" data-label="{{ f.label }}" {% if f.required %}data-required="{{ f.required }}"{% endif %}><span class="lab">{{ f.label }}{% if f.required %} <span class="req" title="{{ REQUIRED_NOTE[f.required] }}">*</span>{% endif %}</span>
+            {% if locked or not editable_by(f, current_user.role) or (f.key == 'stt' and task and d.get('stt')) %}
+              {% set note = 'Locked: Billed - Approved' if locked else ('STT is the identifier: it cannot be changed' if f.key == 'stt' else readonly_note(f)) %}
+              <input value="{{ value }}" readonly class="ro{% if f.key == 'priority' and value %} sla sla-{{ SLA_ALERT[value]|lower|replace(' ', '-') }}{% endif %}" title="{{ note }}">
+              {% if f.key == 'bwc' and d.get('bwc_basis') %}<small class="hint field-note">{{ d.get('bwc_basis') }}</small>
+              {% elif f.key == 'priority' %}<small class="hint field-note">{% if value %}{{ SLA_ALERT[value] }} · {% endif %}{{ d.get('sla_basis', '') }}</small>
+              {% elif f.key == 'billing_rejection_reason' and value in f.option_text %}<small class="hint field-note">{{ f.option_text[value] }}</small>
+              {% endif %}
             {% elif f.type == 'select' %}
               <select name="{{ f.key }}"><option value=""></option>
-                {% for o in f.options %}<option {% if value == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+                {% for o in f.options %}<option value="{{ o }}" {% if value == o %}selected{% endif %}>{{ f.option_text[o] if f.option_text else o }}</option>{% endfor %}
                 {% if value and value not in f.options %}<option selected>{{ value }}</option>{% endif %}
               </select>
             {% elif f.type == 'textarea' %}
@@ -64,15 +69,23 @@
             {% else %}
               <input name="{{ f.key }}" value="{{ value }}">
             {% endif %}
+            {% if f.required and f.required != 'always' and not locked and editable_by(f, current_user.role) %}<small class="hint field-note">{{ REQUIRED_NOTE[f.required] }}</small>{% endif %}
           </label>
         {% endfor %}
         </div>
+        {% if s.fields|selectattr('key', 'equalto', 'billing_rejection_reason')|list %}
+        <details class="codes"><summary>Error codes (Billing Rejection Reason)</summary>
+          <div class="table-wrap"><table><thead><tr><th>Error code</th><th>Definition</th></tr></thead>
+            <tbody>{% for c, t in ERROR_CODES %}<tr><td><b>{{ c }}</b></td><td>{{ t }}</td></tr>{% endfor %}</tbody></table></div>
+        </details>
+        {% endif %}
       </section>
       {% endfor %}
 
       <section class="step" data-review {% if cur_step != STEPS|length %}hidden{% endif %}>
         <h2>Review &amp; save</h2>
-        <p class="hint">Check the details below, then save. Empty fields are shown as "—".</p>
+        <p class="hint">Check the details below, then save. Empty fields are shown as "—". Fields marked
+          <span class="req">*</span> are required for this Save; <b>Save progress</b> on the other steps keeps unfinished work.</p>
         {% if task and task.pic_id and not locked %}
         <label class="status-pick"><span class="lab">Task status</span>
           <select name="status">{% for s in STATUSES[1:] %}<option {% if task.status == s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
@@ -87,7 +100,7 @@
         <span class="spacer"></span>
         <button type="submit" class="ghost" data-save>Save progress</button>
         <button type="button" class="primary" data-next>Next</button>
-        <button type="submit" class="primary" data-finish>Save</button>
+        <button type="submit" class="primary" data-finish name="finish" value="1">Save</button>
       </div>
     </form>
   </div>

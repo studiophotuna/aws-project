@@ -1,3 +1,4 @@
+from datetime import date
 import html
 import io
 import pickle
@@ -65,34 +66,43 @@ def test_full_flow(client):
     login(client, "jane", "password1")
     assert b"H1" in client.get("/tasks").data
     t = csrf(client, f"/tasks/{tid}")
-    r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "31/02/2026"}, follow_redirects=True)
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "document_date": "31/02/2026"}, follow_redirects=True)
     assert b"not a valid date" in r.data
-    client.post(f"/tasks/{tid}", data={"csrf": t, "status": "In Progress", "gbs_inv_date": "10/12/2026",
-                                       "amount_billed_to_aws": "1,250.50", "hawb": "HACK",
-                                       "coupa_status": "Billed - Approved"})
+    client.post(f"/tasks/{tid}", data={"csrf": t, "status": "In Progress", "gbs_invoice_number": "SG9",
+                                       "gbs_inv_date": "01/01/2020", "amount_billed_to_aws": "1,250.50", "hawb": "HACK",
+                                       "coupa_status": "Billed - Approved", "stt": "OTHER"})
     with client.app.app_context():
         task = db.session.get(Task, tid)
         assert task.status == "In Progress"
-        assert task.data["gbs_inv_date"] == "2026-12-10"
+        assert task.data["gbs_inv_date"] == date.today().isoformat()   # automatic once the invoice number is entered
+        assert task.data["billing_status"] == "Billed"
+        assert task.data["fup"] == "H1"                                 # FUP = HAWB
         assert task.data["amount_billed_to_aws"] == "1250.50"
-        assert task.data["coupa_status"] == "Billed - Approved"
-        assert task.data["hawb"] == "H1"   # PIC cannot edit Tango columns
+        assert task.data.get("coupa_status", "") == ""                 # from the Coupa report, not the PIC
+        assert task.data["hawb"] == "H1" and task.data.get("stt", "") != "OTHER"   # PIC cannot edit Tango columns / STT
+    client.get("/logout")
+    login(client, "admin", "ChangeMe123!")
+    t = csrf(client, f"/tasks/{tid}")
+    client.post(f"/tasks/{tid}", data={"csrf": t, "coupa_status": "Billed - Approved"})
+    client.get("/logout")
+    login(client, "jane", "password1")
+    t = csrf(client, f"/tasks/{tid}")
     # Billed - Approved: the PIC can no longer change anything
-    r = client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "11/12/2026", "status": "Completed"}, follow_redirects=True)
+    r = client.post(f"/tasks/{tid}", data={"csrf": t, "document_date": "11/12/2026", "status": "Completed"}, follow_redirects=True)
     assert b"locked because Coupa Status is Billed - Approved" in r.data
-    assert b'name="gbs_inv_date"' not in r.data
+    assert b'name="document_date"' not in r.data
     with client.app.app_context():
         task = db.session.get(Task, tid)
-        assert task.data["gbs_inv_date"] == "2026-12-10" and task.status == "In Progress"
+        assert not task.data.get("document_date") and task.status == "In Progress"
     assert client.get("/allocate").status_code == 403
     x = client.get("/export")
     assert x.status_code == 200 and x.data[:2] == b"PK"
     client.get("/logout")
     login(client, "admin", "ChangeMe123!")
     t = csrf(client, f"/tasks/{tid}")
-    client.post(f"/tasks/{tid}", data={"csrf": t, "gbs_inv_date": "11/12/2026", "coupa_status": "Billed - Disputed"})
+    client.post(f"/tasks/{tid}", data={"csrf": t, "document_date": "11/12/2026", "coupa_status": "Billed - Disputed"})
     with client.app.app_context():
-        assert db.session.get(Task, tid).data["gbs_inv_date"] == "2026-12-11"  # admin can still edit
+        assert db.session.get(Task, tid).data["document_date"] == "2026-12-11"  # admin can still edit
     t = csrf(client, "/announcements")
     client.post("/announcements", data={"csrf": t, "action": "create", "title": "Cut-off Friday", "tone": "important", "until": "31/12/2099"})
     client.post("/announcements", data={"csrf": t, "action": "create", "title": "Old news", "until": "01/01/2020"})
@@ -179,7 +189,7 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     app.config.update(TESTING=True)
     with app.app_context():
         db.session.add_all([
-            Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG1", "priority": "Priority Upload",
+            Task(data={"stt": "70297011544473", "gbs_invoice_number": "SG1", "priority": "High Priority",
                        "last_ath": "NA", "wl_date": "2026-07-30", "aws_payment_month": "202611"}),
             Task(data={"stt": " 70297011544473 ", "gbs_invoice_number": "SG2"}),  # same STT, entered later
             Task(data={"stt": "123", "gbs_invoice_number": "SG3"}),
@@ -195,7 +205,7 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     assert [x.value for x in ws[2]] == [sheet_header(f) for f in FIELDS]   # no Duplicate check / date Inserted
     assert ws["A2"].fill.fgColor.rgb.endswith("CAEDFB") and ws["F2"].fill.fgColor.rgb.endswith("0070C0")
     assert ws["Y3"].value == 70297011544473 and ws["Y3"].number_format == "0"
-    assert ws["AL3"].value == "NA" and ws["B3"].font.color.rgb.endswith("FF0000")
+    assert ws["AL3"].value == "NA" and ws["B3"].fill.fgColor.rgb.endswith("C62828")   # SLA colour
     assert ws.max_column == len(FIELDS) and ws.max_row == 4
     assert {str(k.sqref) for k in ws.conditional_formatting._cf_rules} == {"R2:R4", "Y2:Z4"}
     # the exported file imports back cleanly (headers are recognised)
@@ -336,7 +346,7 @@ def test_source_reports_import(client):
         assert a["amount_billed_to_aws"] == "3689.37" and a["pup"] == "2026-07-29"
         assert a["coupa_comments"] == "Inv is out of 90 days billing window"  # Coupa Comments column
         assert a["gbs_comment"] == "from CT"                                  # GBS Comment is not Coupa's: CT filled it
-        assert a["aws_payment_month"] == "10" and b["aws_payment_month"] == "10"   # Inv Month: Oct -> 10
+        assert not a.get("aws_payment_month")          # AWS Payment Month comes from Payee Central, not Coupa
         assert a["supplier_voucher"] == "1500700123"                          # Billing CT (SBI) Country-Doc#
         assert b["gbs_invoice_number"] == "SG202" and b["coupa_status"] == "Billed - Approved"
         # Billing CT fills blanks only; placeholders and the shifted PUP column are ignored
@@ -395,7 +405,23 @@ def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
     client.post("/import/sources/apply", data={"csrf": t, "token": token})
     with client.app.app_context():
         d = Task.query.one().data
-        assert d["gbs_invoice_number"] == "SG555" and d["aws_payment_month"] == "10" and d["coupa_comments"] == "ok"
+        assert d["gbs_invoice_number"] == "SG555" and not d.get("aws_payment_month") and d["coupa_comments"] == "ok"
+    # Coupa - Payee Central: AWS Payment Month from the payment date, matched on Invoice #
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Supplier", "Invoice #", "Payment Date", "Amount"])
+    ws.append(["X", "sg555", "15/11/2026", "10"])
+    ws.append(["X", "NOPE1", "15/11/2026", "10"])
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    page = client.post("/import/sources", data={"csrf": t, "payee_central": (out, "payee.xlsx")},
+                       content_type="multipart/form-data").get_data(as_text=True)
+    assert "Payee Central" in page and "1 row(s) are for invoices that are not in the tool" in page
+    token = re.search(r'name="token" value="([0-9a-f]+)"', page).group(1)
+    client.post("/import/sources/apply", data={"csrf": t, "token": token})
+    with client.app.app_context():
+        assert Task.query.one().data["aws_payment_month"] == "11"
 
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")  # small made-up files in old Excel formats

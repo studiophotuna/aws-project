@@ -68,6 +68,13 @@ def apply_formulas(data, location_lookup, today=None):
     data["country"] = match.get("country", "")
     # Country Code follows the destination's abbreviation
     data["country_code"] = data["country_abbreviation"]
+    # FUP is the same as the HAWB; Billing Status follows the GBS Invoice Number
+    data["fup"] = data.get("hawb", "") or ""
+    data["billing_status"] = "Billed" if str(data.get("gbs_invoice_number") or "").strip() else "Unbilled"
+    # Priority and RISK from the SLA: days since the POD date (Last POD / ATD)
+    sla = sla_level(data, today)
+    data["priority"], data["sla_days"], data["sla_basis"] = sla["label"], sla["days"], sla["basis"]
+    data["risk"] = "" if sla["days"] == "" else ("YES" if sla["days"] > SLA_RULE["esc1"] else "NO")
     # ...and the same for the origin
     origin = find_location(data.get("origin_country"), location_lookup)
     data["origin_region"] = origin.get("region", "")
@@ -104,6 +111,45 @@ def calculated_bwc(data):
         if not base:
             return "", f"Not calculated yet: needs {label} (or the Billing Window Close Date)"
     return (base + timedelta(days=days)).isoformat(), f"Calculated: {label} {fmt_date(base)} + {days} days"
+
+
+# SLA from the POD date (Last POD / ATD), changed on the Admin > BWC & SLA rules page.
+# A level starts when the days since POD are MORE than its number:
+#   up to 10 On time (GREEN) · >10 Priority (AMBER) · >14 High Priority (RED, AWS KPI initial submission)
+#   >70 1st Escalation (WARNING BWC; RISK = YES) · >80 2nd Escalation (BWC) · >90 3rd Escalation (BEYOND BWC)
+# ASSUMPTION: the list gives "more than 70" for the 1st and "up to 90" for the 2nd escalation, so the 2nd starts at
+# day 81 by default (the last 10 days before BWC).
+SLA_RULE = {"priority": 10, "high": 14, "esc1": 70, "esc2": 80, "esc3": 90}
+SLA_STEPS = [("esc3", "3rd Escalation"), ("esc2", "2nd Escalation"), ("esc1", "1st Escalation"),
+             ("high", "High Priority"), ("priority", "Priority")]
+
+
+def set_sla_rule(rule):
+    """Keep the day limits whole numbers that go up (priority < high < esc1 < esc2 < esc3)."""
+    new, last = {}, -1
+    for k in ("priority", "high", "esc1", "esc2", "esc3"):
+        try:
+            v = int((rule or {}).get(k, SLA_RULE[k]))
+        except (TypeError, ValueError):
+            v = SLA_RULE[k]
+        v = max(last + 1, min(v, 3650))
+        new[k] = last = v
+    SLA_RULE.update(new)
+
+
+def sla_level(data, today=None):
+    """{"label", "days", "basis"}: days from the POD date to today, or to the GBS Inv Date once billed
+    (the SLA stops when the shipment is billed)."""
+    pod = _safe(data.get("last_pod_atd"))
+    if not pod:
+        return {"label": "", "days": "", "basis": "No priority yet: needs the Last POD / ATD date"}
+    billed = str(data.get("gbs_invoice_number") or "").strip()
+    inv = _safe(data.get("gbs_inv_date")) if billed else None
+    end = inv or (today or date.today())
+    days = (end - pod).days
+    label = next((name for k, name in SLA_STEPS if days > SLA_RULE[k]), "On time")
+    until = f"GBS Inv Date {fmt_date(inv)} (billed)" if inv else "today"
+    return {"label": label, "days": days, "basis": f"{days} days from POD {fmt_date(pod)} to {until}"}
 
 
 def bwc_status(value, today=None):

@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% block title %}BWC rule{% endblock %}
+{% block title %}BWC & SLA rules{% endblock %}
 {% block content %}
-<h1>BWC rule</h1>
+<h1>BWC &amp; SLA rules</h1>
 <p class="muted">BWC is the <b>Billing Window Close Date</b> from the Billing CT report. When a task does not have that
   date yet, BWC is calculated with the rule below. Once the Billing CT date arrives it always replaces the calculated one.</p>
 <section class="card">
+  <h2>BWC</h2>
   <form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     <label>Start from
@@ -19,5 +20,34 @@
 <section class="card">
   <h2>Tasks now</h2>
   <p>{{ counts.billing_ct }} from the Billing CT date · {{ counts.calculated }} calculated · {{ counts.waiting }} without a BWC yet</p>
+</section>
+<section class="card">
+  <h2>SLA: Priority and RISK</h2>
+  <p class="hint">Priority is set automatically from the days since the POD date (Last POD / ATD), counted to today, or to
+    the GBS Inv Date once the shipment is billed. A level starts when the days are <b>more than</b> its number.
+    RISK is YES from the 1st Escalation.</p>
+  {% set rows = [('priority', 'Priority', 'AMBER', 'Singapore Billing Control Tower (GBS) to bill AWS'),
+                 ('high', 'High Priority', 'RED', 'AWS KPI target initial submission'),
+                 ('esc1', '1st Escalation', 'WARNING BWC', 'AWS maximum submission window'),
+                 ('esc2', '2nd Escalation', 'BWC', 'AWS maximum submission window'),
+                 ('esc3', '3rd Escalation', 'BEYOND BWC', 'Beyond the AWS submission window')] %}
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="what" value="sla">
+    <div class="table-wrap"><table>
+      <thead><tr><th>Priority</th><th>Alert</th><th>SLA</th><th>Starts after (days from POD)</th><th>Tasks now</th></tr></thead>
+      <tbody>
+        <tr><td><span class="sla sla-green">On time</span></td><td>GREEN</td><td>Singapore Billing Control Tower (GBS) to bill AWS</td>
+          <td>0 to {{ sla_rule.priority }} days</td><td>{{ sla_counts['On time'] }}</td></tr>
+        {% for k, label, alert, what in rows %}
+        <tr><td><span class="sla sla-{{ alert|lower|replace(' ', '-') }}">{{ label }}</span></td><td>{{ alert }}</td><td>{{ what }}</td>
+          <td>more than <input name="{{ k }}" type="number" min="0" max="3650" value="{{ sla_rule[k] }}" style="width:90px" aria-label="{{ label }} starts after"> days</td>
+          <td>{{ sla_counts[label] }}</td></tr>
+        {% endfor %}
+        <tr><td class="muted">No priority yet</td><td></td><td>No Last POD / ATD date</td><td></td><td>{{ sla_counts['none'] }}</td></tr>
+      </tbody>
+    </table></div>
+    <div class="report-actions"><button class="primary">Save SLA days and recalculate</button></div>
+  </form>
 </section>
 {% endblock %}

@@ -15,13 +15,14 @@
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
     {% for kind, src in sources.items() %}
     <label class="source-slot">
-      <span class="source-name">{{ loop.index }}. {{ src.label }}{% if kind == 'billing_ct' %} <span class="tag">optional</span>{% endif %}</span>
+      <span class="source-name">{{ loop.index }}. {{ src.label }}{% if kind in ('billing_ct', 'payee_central') %} <span class="tag">optional</span>{% endif %}</span>
       <span class="hint">{{ src.role }}</span>
       <input type="file" name="{{ kind }}" accept=".xlsx,.xlsm,.xls,.xlsb,.csv">
     </label>
     {% endfor %}
-    <p class="hint">Upload one, two or all three. They are read in this order: Tango creates tasks, Coupa updates them,
-      then Billing CT fills what is still empty. You can also upload Coupa or Billing CT on its own later to update existing tasks.
+    <p class="hint">Upload any of them. They are read in this order: Tango creates tasks, Coupa updates them,
+      Payee Central sets the AWS Payment Month, then Billing CT fills what is still empty.
+      You can also upload Coupa, Payee Central or Billing CT on its own later to update existing tasks.
       A file put in the wrong box is recognised from its columns and read as the right report.
       If a report's template changes (a column renamed), add the new name on <a href="{{ url_for('import_columns') }}">Column names</a>.</p>
     <div class="report-actions"><button class="primary">Preview import</button></div>
@@ -47,7 +48,12 @@
       <li>A Coupa invoice for a HAWB whose task already has a different invoice number (rebill, accessorial) is listed, not applied.</li>
       <li>Coupa rows that match no task are listed in the preview; Coupa never creates tasks.</li>
     </ul>
-    <h3>3. Billing CT report (optional)</h3>
+    <h3>3. Coupa - Payee Central report (optional)</h3>
+    <ul>
+      <li>Matched on <b>GBS Invoice Number</b> ("Invoice #"). Sets <b>AWS Payment Month</b> to the month number of the
+        "Payment Date" (Oct &rarr; 10). Rows for invoices not in the tool are counted, not used.</li>
+    </ul>
+    <h3>4. Billing CT report (optional)</h3>
     <ul>
       <li>Matched on STT, otherwise HAWB/HBL. <b>Only fills columns that are still empty</b>; never overwrites, never creates tasks.</li>
       <li>Placeholders such as "SBI DATE" in date columns are skipped and counted in the preview.</li>

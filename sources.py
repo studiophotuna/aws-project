@@ -60,7 +60,6 @@ COUPA_UPDATE = {
     "status": "coupa_status",
     "dispute reason": "billing_rejection_reason",
     "invoice date": "gbs_inv_date",
-    "inv month": "aws_payment_month",      # written as the month number: Oct -> 10
     "total": "amount_billed_to_aws",
     "comments": "coupa_comments",           # own column at the end of the tracker
 }
@@ -68,6 +67,9 @@ COUPA_UPDATE = {
 COUPA_FILL = {
     "pick up date": "pup",
 }
+
+# Coupa - Payee Central report: AWS Payment Month (the month number of the payment date), matched on Invoice #
+PAYEE_MAP = {"payment date": "aws_payment_month", "paid date": "aws_payment_month", "payment month": "aws_payment_month"}
 
 BILLING_CT_FILL = {
     "country-doc#": "supplier_voucher",
@@ -96,6 +98,8 @@ SOURCES = OrderedDict([
                "needs": ["stt", "hawb"], "map": TANGO_MAP}),
     ("coupa", {"label": "Coupa report", "role": "Main source: Coupa status, invoice and dispute details",
                "needs": ["invoice #", "bill of lading", "status"], "map": {**COUPA_UPDATE, **COUPA_FILL}}),
+    ("payee_central", {"label": "Coupa - Payee Central report", "role": "Optional: AWS Payment Month, matched on GBS Invoice Number",
+                       "needs": ["invoice #", "payment date"], "map": PAYEE_MAP}),
     ("billing_ct", {"label": "Billing CT report", "role": "Optional: fills columns that are still empty",
                     "needs": ["stt", "hawb/hbl"], "map": BILLING_CT_FILL}),
 ])
@@ -389,7 +393,7 @@ def find_header(sheets, needs):
 
 def detect(sheets):
     """Which report this is, from its header row: 'coupa', 'billing_ct', 'tango' or None."""
-    return next((k for k in ("coupa", "billing_ct", "tango") if find_header(sheets, SOURCES[k]["needs"])), None)
+    return next((k for k in ("coupa", "payee_central", "billing_ct", "tango") if find_header(sheets, SOURCES[k]["needs"])), None)
 
 
 def used_columns(kind):
@@ -564,8 +568,6 @@ def run_import(files, user, helpers):
             update = mapped(row, COUPA_UPDATE)
             if "coupa_status" in update:
                 update["coupa_status"] = coupa_status(update["coupa_status"], options)
-            if "aws_payment_month" in update:
-                update["aws_payment_month"] = month_number(row.get(hkey("inv month")))
             values = {**fill_blanks(task, mapped(row, COUPA_FILL)), **update}
             count(rep, save(task, values, rep, n))
             index(task)
@@ -574,7 +576,28 @@ def run_import(files, user, helpers):
                            f"updates existing tasks). First ones: {', '.join(examples)}{', …' if not_found > len(examples) else ''}")
         reports.append(rep)
 
-    # 3. Billing CT report (optional, fill empty columns only)
+    # 3. Coupa - Payee Central report (optional): AWS Payment Month, matched on GBS Invoice Number
+    if "payee_central" in files:
+        rep = Report("payee_central")
+        not_found = 0
+        for row in files["payee_central"]:
+            n = row["_row"]
+            rep.rows += 1
+            task = by_inv.get(key_of(cell_text(row.get(hkey("invoice #")))))
+            if task is None:
+                not_found += 1
+                continue
+            raw = next((row.get(hkey(h)) for h in PAYEE_MAP if cell_text(row.get(hkey(h)))), None)
+            month = month_number(raw)
+            if not month:
+                rep.note(n, f"invoice {cell_text(row.get(hkey('invoice #')))}: no payment date - left out")
+                continue
+            count(rep, save(task, {"aws_payment_month": month}, rep, n))
+        if not_found:
+            rep.note(None, f"{not_found} row(s) are for invoices that are not in the tool - not used")
+        reports.append(rep)
+
+    # 4. Billing CT report (optional, fill empty columns only)
     if "billing_ct" in files:
         rep = Report("billing_ct")
         not_found = 0
