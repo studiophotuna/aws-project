@@ -77,6 +77,9 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   page lists destinations in tasks that are not recognised. BWC is the Billing Window Close Date (Billing CT
   report); without it BWC is **calculated** from the rule on **Admin > BWC rule** (default: Last POD / ATD + 90 days;
   the start date and number of days can be changed) and the task page shows how each BWC was worked out.
+  The team's **port list** (45 ports: Country Code, Country, Port, 3-Letter Code, e.g. AU · Australia · Sydney · SYD) is
+  added to the Location lookup once, with the Port name shown there and in the Home location tool; rows you edit or
+  delete are left as you set them.
   PIC, WL Date and Week fill when a task is allocated.
 - **Mode** is Air / Land / Sea and **Tango Module** is a drop-down: Air Import, Air Export, Land Import/Export,
   Sea Import, Sea Export. Other spellings in imported files are converted (Ocean -> Sea, Road/Truck -> Land,
@@ -132,7 +135,7 @@ Good to know:
   copy a backup over `instance/aws_project.db`.
 - If the host's IP address changes after a restart, use the `http://PC-NAME:5000` address, or ask IT for a fixed IP.
 
-The app starts empty: no sample tasks, users or lookups. Data comes from your imports and from tasks you add.
+The app starts with no sample tasks or users; the Location lookup holds the team's port list. Data comes from your imports and from tasks you add.
 If you tried the old demo launcher, its separate `instance/demo.db` is no longer used and can be deleted.
 
 Manual start, if you prefer:

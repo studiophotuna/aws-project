@@ -259,6 +259,7 @@ COUNTRIES = [
 
 # airport / city code -> alpha-2
 AIRPORTS = {
+    'KTI': 'KH',  # Phnom Penh Techo
     'SIN': 'SG',
     'XSP': 'SG',
     'KUL': 'MY',
@@ -836,6 +837,56 @@ OTHER_NAMES = {
     'VIRGIN ISLANDS, U.S.': 'VI',
     'ÅLAND ISLANDS': 'AX',
 }
+
+
+# The team's port list (Country Code, Country, Port, 3-Letter Code). Added once to the Location lookup table.
+TEAM_PORTS = [
+    ('AU', 'Australia', 'Sydney', 'SYD'),
+    ('AU', 'Australia', 'Melbourne', 'MEL'),
+    ('AU', 'Australia', 'Brisbane', 'BNE'),
+    ('AU', 'Australia', 'Perth', 'PER'),
+    ('AU', 'Australia', 'Adelaide', 'ADL'),
+    ('CN', 'China', 'Shanghai Pudong', 'PVG'),
+    ('CN', 'China', 'Beijing Capital', 'PEK'),
+    ('CN', 'China', 'Guangzhou', 'CAN'),
+    ('CN', 'China', 'Shenzhen', 'SZX'),
+    ('CN', 'China', 'Chengdu Tianfu', 'TFU'),
+    ('HK', 'Hong Kong', 'Hong Kong', 'HKG'),
+    ('IN', 'India', 'Mumbai', 'BOM'),
+    ('IN', 'India', 'Delhi', 'DEL'),
+    ('IN', 'India', 'Bengaluru', 'BLR'),
+    ('IN', 'India', 'Chennai', 'MAA'),
+    ('ID', 'Indonesia', 'Jakarta', 'CGK'),
+    ('ID', 'Indonesia', 'Denpasar (Bali)', 'DPS'),
+    ('JP', 'Japan', 'Tokyo Narita', 'NRT'),
+    ('JP', 'Japan', 'Tokyo Haneda', 'HND'),
+    ('JP', 'Japan', 'Osaka Kansai', 'KIX'),
+    ('JP', 'Japan', 'Nagoya', 'NGO'),
+    ('KR', 'South Korea', 'Seoul Incheon', 'ICN'),
+    ('KR', 'South Korea', 'Seoul Gimpo', 'GMP'),
+    ('MY', 'Malaysia', 'Kuala Lumpur', 'KUL'),
+    ('MY', 'Malaysia', 'Penang', 'PEN'),
+    ('NZ', 'New Zealand', 'Auckland', 'AKL'),
+    ('NZ', 'New Zealand', 'Christchurch', 'CHC'),
+    ('PH', 'Philippines', 'Manila', 'MNL'),
+    ('PH', 'Philippines', 'Cebu', 'CEB'),
+    ('PH', 'Philippines', 'Clark', 'CRK'),
+    ('SG', 'Singapore', 'Singapore Changi', 'SIN'),
+    ('TW', 'Taiwan', 'Taipei Taoyuan', 'TPE'),
+    ('TW', 'Taiwan', 'Kaohsiung', 'KHH'),
+    ('TH', 'Thailand', 'Bangkok Suvarnabhumi', 'BKK'),
+    ('TH', 'Thailand', 'Bangkok Don Mueang', 'DMK'),
+    ('TH', 'Thailand', 'Phuket', 'HKT'),
+    ('VN', 'Vietnam', 'Ho Chi Minh City', 'SGN'),
+    ('VN', 'Vietnam', 'Hanoi', 'HAN'),
+    ('VN', 'Vietnam', 'Da Nang', 'DAD'),
+    ('BD', 'Bangladesh', 'Dhaka', 'DAC'),
+    ('KH', 'Cambodia', 'Phnom Penh', 'KTI'),
+    ('PK', 'Pakistan', 'Karachi', 'KHI'),
+    ('PK', 'Pakistan', 'Lahore', 'LHE'),
+    ('LK', 'Sri Lanka', 'Colombo', 'CMB'),
+    ('NP', 'Nepal', 'Kathmandu', 'KTM'),
+]
 
 _BY = {}
 for _a2, _a3, _name, _region in COUNTRIES:

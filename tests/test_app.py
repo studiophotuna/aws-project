@@ -865,3 +865,46 @@ def test_new_options_and_na_errors_are_blank(client):
     assert d.get("hawb", "") == "" and d["project_id"] == "PRJ-1" and d["file_type"] == "B2B House"
     assert d["coupa_status"] == "Billed - Not in Coupa"
     assert "#N/A" not in str(d)
+
+
+def test_team_port_list_in_location_lookup(client):
+    """The team's 45 ports are added once to the Location lookup (with Port name); a deleted row stays deleted."""
+    from models import DestinationLookup, db
+    from places import TEAM_PORTS
+    assert len(TEAM_PORTS) == 45
+    with client.app.app_context():
+        rows = {r.destination: r for r in DestinationLookup.query.all()}
+        assert len(rows) == 45
+        assert (rows["SYD"].port, rows["SYD"].country_abbreviation, rows["SYD"].country, rows["SYD"].region) == \
+               ("Sydney", "AU", "Australia", "APAC")
+        assert rows["KTI"].country == "Cambodia" and rows["DPS"].port == "Denpasar (Bali)"
+    login(client, "admin", "ChangeMe123!")
+    page = client.get("/lookups").get_data(as_text=True)
+    assert "3-Letter Code" in page and "Bangkok Suvarnabhumi" in page
+    assert client.get("/lookups/find?q=hkt").get_json()["port"] == "Phuket"
+    with client.app.app_context():
+        kid = DestinationLookup.query.filter_by(destination="KTM").one().id
+    client.post("/lookups", data={"csrf": csrf(client, "/lookups"), "action": "delete", "id": kid})
+    from app import create_app
+    create_app({"SQLALCHEMY_DATABASE_URI": client.app.config["SQLALCHEMY_DATABASE_URI"], "SECRET_KEY": "x"})
+    with client.app.app_context():
+        assert DestinationLookup.query.filter_by(destination="KTM").first() is None  # not added again
+
+
+def test_port_column_added_to_old_database(tmp_path):
+    """A database made before the Port column gets it at start-up."""
+    import sqlite3
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE destination_lookup (id INTEGER PRIMARY KEY, destination VARCHAR(80) UNIQUE NOT NULL, "
+                "region VARCHAR(80), country_abbreviation VARCHAR(20), country VARCHAR(120))")
+    con.execute("INSERT INTO destination_lookup (destination, region, country_abbreviation, country) "
+                "VALUES ('SYD', 'APAC', 'AU', 'Australia (team)')")
+    con.commit(); con.close()
+    from app import create_app
+    from models import DestinationLookup
+    app = create_app({"SQLALCHEMY_DATABASE_URI": f"sqlite:///{path}", "SECRET_KEY": "x"})
+    with app.app_context():
+        syd = DestinationLookup.query.filter_by(destination="SYD").one()
+        assert syd.country == "Australia (team)" and syd.port == "Sydney"  # kept, port name added
+        assert DestinationLookup.query.count() == 45

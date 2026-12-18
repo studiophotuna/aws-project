@@ -37,7 +37,7 @@ from sources import to_rows as rows_from_sheets
 from sources import hkey as hkey_
 from sources import nice_name
 from sources import cell_text, guess_columns, header_candidates, seen
-from places import place
+from places import TEAM_PORTS, place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
 from sources import HEADER_ALIASES, absent_columns, ask_columns, exact_columns, header_rows
 from models import (ONLINE_MINUTES, ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, Presence,
@@ -73,6 +73,20 @@ def create_app(test_config=None):
 
     with app.app_context():
         db.create_all()
+        cols = [c[1] for c in db.session.execute(db.text("PRAGMA table_info(destination_lookup)")).fetchall()]
+        if cols and "port" not in cols:  # databases made before the Port column
+            db.session.execute(db.text("ALTER TABLE destination_lookup ADD COLUMN port VARCHAR(120) DEFAULT ''"))
+            db.session.commit()
+        if not db.session.get(AppSetting, "team_ports_added"):  # the team's port list, added once
+            have = {r.destination.strip().upper(): r for r in DestinationLookup.query.all()}
+            for cc, country, port, code in TEAM_PORTS:
+                if code in have and not have[code].port:  # the team's own row is kept; only the port name is added
+                    have[code].port = port
+                elif code not in have:
+                    db.session.add(DestinationLookup(destination=code, port=port, country_abbreviation=cc, country=country,
+                                                     region=place(cc).get("region", "")))
+            db.session.add(AppSetting(key="team_ports_added", value=True))
+            db.session.commit()
         if not User.query.first():
             admin = User(username=os.environ.get("ADMIN_USERNAME", "admin"),
                          full_name="Administrator", role="admin")
@@ -1291,6 +1305,7 @@ def register_routes(app):
                 row.region = request.form.get("region", "").strip()
                 row.country_abbreviation = request.form.get("country_abbreviation", "").strip()
                 row.country = request.form.get("country", "").strip()
+                row.port = request.form.get("port", "").strip()
                 db.session.add(row)
             db.session.commit()
             for t in Task.query.all():  # refresh derived columns
@@ -1302,7 +1317,7 @@ def register_routes(app):
         unknown = sorted({(t.data or {}).get(k, "").strip() for t in Task.query.all()
                           for k in ("origin_country", "destination_country")} - {""}, key=str.upper)
         unknown = [d for d in unknown if d.upper() not in lookup and not place(d)]
-        return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.destination).all(),
+        return render_template("lookups.html", rows=DestinationLookup.query.order_by(DestinationLookup.country, DestinationLookup.destination).all(),
                                unknown=unknown)
 
     @app.route("/settings/bwc", methods=["GET", "POST"])

@@ -140,12 +140,13 @@ class DestinationLookup(db.Model):
     region = db.Column(db.String(80), default="")
     country_abbreviation = db.Column(db.String(20), default="")
     country = db.Column(db.String(120), default="")
+    port = db.Column(db.String(120), default="")  # port / airport name, e.g. "Sydney" for SYD
 
     @classmethod
     def as_dict(cls):
         return {r.destination.strip().upper(): {
             "region": r.region, "country_abbreviation": r.country_abbreviation,
-            "country": r.country} for r in cls.query.all()}
+            "country": r.country, "port": r.port or ""} for r in cls.query.all()}
 
 
 class ColumnAlias(db.Model):

@@ -60,7 +60,7 @@
     const q = f.elements.d.value.trim(); if (!q) return;
     let r = data[q.toUpperCase()];
     if (!r && f.dataset.find) { try { const j = await (await fetch(f.dataset.find + "?q=" + encodeURIComponent(q))).json(); if (j && j.country) r = j; } catch (e) {} }
-    out("out-dest", r ? `<b>${esc(r.region)}</b> · ${esc(r.country_abbreviation)} · ${esc(r.country)}` : `<span class="bad-text">Not recognised. Add it on the Location lookup page.</span>`); });
+    out("out-dest", r ? (r.port ? `${esc(r.port)} · ` : "") + `<b>${esc(r.region)}</b> · ${esc(r.country_abbreviation)} · ${esc(r.country)}` : `<span class="bad-text">Not recognised. Add it on the Location lookup page.</span>`); });
 })();
 
 // Keep the signed-in person "online" for random allocation while a page is open and visible.

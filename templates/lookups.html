@@ -8,7 +8,8 @@
   Saving recalculates every task.</p>
 <p class="muted">Airport and city codes (SIN, NRT, CGK, TPE, PVG…), country codes (SG, SGP) and country names are
   recognised <b>automatically</b> with regions APAC, EMEA, NAMER and LATAM. Add a row here only to use a different
-  value, or for a location that is not recognised. A row here always wins.</p>
+  value, or for a location that is not recognised. A row here always wins. The team's port list (Country Code,
+  Country, Port, 3-Letter Code) is included below.</p>
 {% if unknown %}
 <section class="card"><h2>Origins and destinations in tasks that are not recognised</h2>
   <p class="hint">Their Region, Country Abbreviation and Country stay empty until you add them below:
@@ -17,19 +18,20 @@
 <section class="card">
   <form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf_token }}">
-    <label>Origin or destination (as in Tango) <input name="destination" required placeholder="e.g. SINGAPORE"></label>
+    <label>3-Letter Code (or value as in Tango) <input name="destination" required placeholder="e.g. SYD"></label>
+    <label>Port <input name="port" placeholder="e.g. Sydney"></label>
+    <label>Country Code <input name="country_abbreviation" placeholder="e.g. AU"></label>
+    <label>Country <input name="country" placeholder="e.g. Australia"></label>
     <label>Region <input name="region" placeholder="e.g. APAC"></label>
-    <label>Country Abbreviation <input name="country_abbreviation" placeholder="e.g. SG"></label>
-    <label>Country <input name="country" placeholder="e.g. Singapore"></label>
     <button class="primary">Add / update</button>
   </form>
 </section>
 <div class="table-wrap"><table>
-  <thead><tr><th>Origin or destination</th><th>Region</th><th>Abbreviation</th><th>Country</th><th></th></tr></thead>
+  <thead><tr><th>Country Code</th><th>Country</th><th>Port</th><th>3-Letter Code</th><th>Region</th><th></th></tr></thead>
   <tbody>{% for r in rows %}
-    <tr><td>{{ r.destination }}</td><td>{{ r.region }}</td><td>{{ r.country_abbreviation }}</td><td>{{ r.country }}</td>
+    <tr><td>{{ r.country_abbreviation }}</td><td>{{ r.country }}</td><td>{{ r.port }}</td><td><b>{{ r.destination }}</b></td><td>{{ r.region }}</td>
       <td><form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="id" value="{{ r.id }}">
         <button name="action" value="delete">Delete</button></form></td></tr>
-  {% else %}<tr><td colspan="5" class="muted">No mappings yet.</td></tr>{% endfor %}</tbody>
+  {% else %}<tr><td colspan="6" class="muted">No mappings yet.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% endblock %}
