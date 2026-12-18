@@ -419,3 +419,8 @@ body.auth .auth-wrap { position: relative; max-width: none; margin: 0; }
   .auth-art img { width: 100%; height: auto; max-width: none;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 25%); mask-image: linear-gradient(to bottom, transparent 0, #000 25%); }
 }
+
+/* Login logos: DSV on top, then the tower logo */
+.auth-brand.logos { flex-direction: column; align-items: center; gap: 18px; margin-bottom: 22px; }
+.auth-brand .dsv-logo { width: 200px; max-width: 70%; height: auto; }
+.auth-brand .tower-logo { width: 300px; max-width: 100%; height: auto; padding-top: 18px; border-top: 1px solid var(--line); }

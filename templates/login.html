@@ -4,9 +4,9 @@
 {% block auth_content %}
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-brand">
-      {% if logo_url %}<img src="{{ logo_url }}" alt="Company logo" class="auth-logo"><span class="tagline">Billing task allocation</span>
-      {% else %}<span class="brand-title"><b>DSV GBS - AWS</b><small>Billing Control Tower</small></span>{% endif %}
+    <div class="auth-brand logos">
+      <img src="{{ url_for('static', filename='dsv-logo.png') }}" alt="DSV - Global Transport and Logistics" class="dsv-logo" width="749" height="84">
+      <img src="{{ url_for('static', filename='tower-logo.webp') }}" alt="GBS - AWS Billing Control Tower" class="tower-logo" width="760" height="224">
     </div>
     <h1>Welcome</h1>
     <p class="sub">Log in to get started.</p>

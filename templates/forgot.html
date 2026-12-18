@@ -4,7 +4,10 @@
 {% block auth_content %}
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-brand"><span class="brand-title"><b>DSV GBS - AWS</b><small>Billing Control Tower</small></span></div>
+    <div class="auth-brand logos">
+      <img src="{{ url_for('static', filename='dsv-logo.png') }}" alt="DSV - Global Transport and Logistics" class="dsv-logo" width="749" height="84">
+      <img src="{{ url_for('static', filename='tower-logo.webp') }}" alt="GBS - AWS Billing Control Tower" class="tower-logo" width="760" height="224">
+    </div>
     <h1>Forgot password?</h1>
     <p class="sub">Passwords are reset by your AWS Project administrator. Ask them to open <b>Users</b> and set a temporary password for you, then change it after logging in.</p>
     <a class="button primary block" href="{{ url_for('login') }}">Back to log in</a>
