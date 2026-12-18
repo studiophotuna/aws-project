@@ -79,6 +79,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   the start date and number of days can be changed) and the task page shows how each BWC was worked out.
   PIC, WL Date and Week fill when a task is allocated.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
+  For an Excel file, choosing it lists its sheets and you pick the sheet to import before uploading (the one that looks like
+  the tracker is suggested).
   After the import it warns about columns the previous tracker file had that this one doesn't, and lists headers it
   did not recognise.
 - **Home** page: find tasks by STT, HAWB, Project ID, GBS invoice, destination, status (plus PIC, BWC, Coupa status and WL Date range under *Extra information*), quick tools (week calculator, BWC check, location lookup), recent activity, upcoming BWC closings and latest updated tasks.

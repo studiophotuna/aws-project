@@ -410,12 +410,25 @@ def _safe_date(value):
         return None
 
 
-def read_upload(file_storage):
-    """Return list of dict rows from an uploaded tracker file (CSV, .xlsx, .xls or .xlsb)."""
+def tracker_sheets(file_storage):
+    """Sheets of an uploaded Excel file for the sheet picker: name, rows with data, best header-row match."""
+    sheets = read_sheets(file_storage.stream, file_storage.filename)
+    return [{"name": sn, "rows": len(rows), "hits": max((_header_hits(c) for _, c in rows[:30]), default=0)}
+            for sn, rows in sheets]
+
+
+def read_upload(file_storage, sheet=None):
+    """Return list of dict rows from an uploaded tracker file (CSV, .xlsx, .xls or .xlsb).
+    `sheet`: the sheet chosen on the Import page; without one, the first sheet with data."""
     name = (file_storage.filename or "").lower()
     if name.endswith(EXCEL_TYPES):
         sheets = read_sheets(file_storage.stream, file_storage.filename)
-        rows = next((r for _, r in sheets if r), [])
+        if sheet:
+            rows = next((r for sn, r in sheets if sn == sheet), None)
+            if rows is None:
+                raise ValueError(f'there is no sheet named "{sheet}" in this file')
+        else:
+            rows = next((r for _, r in sheets if r), [])
         rows = [cells for _, cells in rows]
         # The header row is the one with the most tracker column names (our export has a blank first row).
         best = max(range(min(30, len(rows))), key=lambda i: _header_hits(rows[i]), default=0)
@@ -803,7 +816,7 @@ def register_routes(app):
                 flash("Choose a CSV or Excel file.", "error")
                 return redirect(url_for("import_tasks"))
             try:
-                rows = read_upload(f)
+                rows = read_upload(f, request.form.get("sheet", "").strip() or None)
             except Exception as e:  # noqa: BLE001 - show any parse error to the user
                 flash(f"Could not read file: {e}", "error")
                 return redirect(url_for("import_tasks"))
@@ -881,6 +894,19 @@ def register_routes(app):
                 return redirect(url_for("allocate"))
         return render_template("import.html", sources=SOURCES, ct_skipped=BILLING_CT_SKIPPED,
                                coupa_update=COUPA_UPDATE, coupa_fill=COUPA_FILL)
+
+    @app.route("/import/sheets", methods=["POST"])
+    @login_required
+    def import_sheets():
+        """Sheet names of the tracker file picked on the Import page, so the user chooses one before importing."""
+        lead_required()
+        f = request.files.get("file")
+        if not f or not f.filename.lower().endswith(EXCEL_TYPES):
+            return jsonify({"sheets": []})
+        try:
+            return jsonify({"sheets": tracker_sheets(f)})
+        except Exception as e:  # noqa: BLE001 - shown next to the file box
+            return jsonify({"error": f"Could not read file: {e}"})
 
     # ---- source files: Tango landing page, Coupa report, Billing CT report
     def _uploads_dir(token=""):

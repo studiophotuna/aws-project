@@ -770,3 +770,36 @@ def test_random_allocation_online_people(tmp_path, monkeypatch):
     c.get("/logout")
     with app.app_context():
         assert db.session.get(Presence, ids["lead"]) is None
+
+
+def test_tracker_import_choose_sheet(client):
+    """The tracker file's sheet is chosen before importing: /import/sheets lists them, the chosen one is read."""
+    from openpyxl import Workbook
+    login(client, "admin", "ChangeMe123!")
+    wb = Workbook()
+    wb.active.title = "Notes"
+    wb.active.append(["Read me first"])
+    ws = wb.create_sheet("Nov tracker")
+    ws.append(["STT", "HAWB", "Destination"])
+    ws.append(["SH-1", "HSHEET1", "Japan"])
+    ws.append(["SH-2", "HSHEET2", "Germany"])
+    old = wb.create_sheet("Oct tracker")
+    old.append(["STT", "HAWB"])
+    old.append(["OLD-1", "HOLD1"])
+    buf = io.BytesIO(); wb.save(buf)
+    data = buf.getvalue()
+    tok = csrf(client, "/import")
+    r = client.post("/import/sheets", data={"csrf": tok, "file": (io.BytesIO(data), "tracker.xlsx")},
+                    content_type="multipart/form-data").get_json()
+    assert [s["name"] for s in r["sheets"]] == ["Notes", "Nov tracker", "Oct tracker"]
+    assert r["sheets"][1]["rows"] == 3 and r["sheets"][1]["hits"] >= 2 and r["sheets"][0]["hits"] == 0
+    assert "csrf" in client.get("/import").get_data(as_text=True) and b'id="sheetpick"' in client.get("/import").data
+    # a sheet that is not in the file
+    r = client.post("/import", data={"csrf": tok, "sheet": "Dec", "file": (io.BytesIO(data), "tracker.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b'no sheet named' in r.data
+    r = client.post("/import", data={"csrf": tok, "sheet": "Nov tracker", "file": (io.BytesIO(data), "tracker.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done: 2 created" in r.data
+    page = client.get("/tasks").get_data(as_text=True)
+    assert "SH-1" in page and "SH-2" in page and "OLD-1" not in page
