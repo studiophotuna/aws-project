@@ -406,12 +406,12 @@ def test_source_headers_ignore_spaces_case_and_extra_sheets(client):
     with client.app.app_context():
         d = Task.query.one().data
         assert d["gbs_invoice_number"] == "SG555" and not d.get("aws_payment_month") and d["coupa_comments"] == "ok"
-    # Coupa - Payee Central: AWS Payment Month from the payment date, matched on Invoice #
+    # Coupa - Payee Central: AWS Payment Month from Cash Month (202611 -> 11), matched on Invoice #
     wb = Workbook()
     ws = wb.active
-    ws.append(["Supplier", "Invoice #", "Payment Date", "Amount"])
-    ws.append(["X", "sg555", "15/11/2026", "10"])
-    ws.append(["X", "NOPE1", "15/11/2026", "10"])
+    ws.append(["Invoice #", "Purchase Order #", "Entry Date", "Invoice Status", "Cash Month", "Company"])
+    ws.append(["sg555", "PO1", "Nov 3, 2026", "Paid", 202611, "X"])
+    ws.append(["NOPE1", "PO2", "Nov 3, 2026", "Scheduled for payment", 202612, "X"])
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)

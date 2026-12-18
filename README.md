@@ -46,8 +46,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
      Amount Billed to AWS (from "Total") and
      **Coupa Comments** (from "Comments"; a column added after the tracker columns). Matched on GBS Invoice Number or on
      the HAWB at the start of "Bill of Lading"; it fills PUP (from "Pick Up Date") only if empty.
-  3. **Coupa - Payee Central report** (optional) sets **AWS Payment Month** (the month number of "Payment Date":
-     Oct = 10), matched on "Invoice #" = GBS Invoice Number.
+  3. **Coupa - Payee Central report** (optional) sets **AWS Payment Month** from "Cash Month" (202701 is saved as
+     the month number 1), matched on "Invoice #" = GBS Invoice Number. Every row is used, whatever its Invoice Status.
   4. **Billing CT (SBI) report** (optional) only fills columns that are still empty, matched on STT or HAWB
      ("Country-Doc#" fills Supplier Voucher). Its shifted columns
      ("Inv. TANGO Partner ID" to "Mode") and placeholders like "SBI DATE" are ignored.

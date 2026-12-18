@@ -68,8 +68,10 @@ COUPA_FILL = {
     "pick up date": "pup",
 }
 
-# Coupa - Payee Central report: AWS Payment Month (the month number of the payment date), matched on Invoice #
-PAYEE_MAP = {"payment date": "aws_payment_month", "paid date": "aws_payment_month", "payment month": "aws_payment_month"}
+# Coupa - Payee Central report ("SG Payee Central Remit Details"): AWS Payment Month from "Cash Month"
+# (written as 202701, saved as the month number 1), matched on Invoice #. Every row is used, whatever its
+# Invoice Status (Paid, Scheduled for payment, ...).
+PAYEE_MAP = {"cash month": "aws_payment_month"}
 
 BILLING_CT_FILL = {
     "country-doc#": "supplier_voucher",
@@ -99,7 +101,7 @@ SOURCES = OrderedDict([
     ("coupa", {"label": "Coupa report", "role": "Main source: Coupa status, invoice and dispute details",
                "needs": ["invoice #", "bill of lading", "status"], "map": {**COUPA_UPDATE, **COUPA_FILL}}),
     ("payee_central", {"label": "Coupa - Payee Central report", "role": "Optional: AWS Payment Month, matched on GBS Invoice Number",
-                       "needs": ["invoice #", "payment date"], "map": PAYEE_MAP}),
+                       "needs": ["invoice #", "cash month"], "map": PAYEE_MAP}),
     ("billing_ct", {"label": "Billing CT report", "role": "Optional: fills columns that are still empty",
                     "needs": ["stt", "hawb/hbl"], "map": BILLING_CT_FILL}),
 ])
@@ -587,10 +589,9 @@ def run_import(files, user, helpers):
             if task is None:
                 not_found += 1
                 continue
-            raw = next((row.get(hkey(h)) for h in PAYEE_MAP if cell_text(row.get(hkey(h)))), None)
-            month = month_number(raw)
+            month = month_number(row.get(hkey("cash month")))
             if not month:
-                rep.note(n, f"invoice {cell_text(row.get(hkey('invoice #')))}: no payment date - left out")
+                rep.note(n, f"invoice {cell_text(row.get(hkey('invoice #')))}: no Cash Month - left out")
                 continue
             count(rep, save(task, {"aws_payment_month": month}, rep, n))
         if not_found:
