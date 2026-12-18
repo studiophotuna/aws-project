@@ -91,7 +91,41 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July",
 COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Approved",
                   "Billed - Disputed", "Billed - Abandoned"]
 FILE_TYPES = ["Over", "Standard", "Handover", "Consol House"]
-MODES = ["Air", "Ocean", "Road", "Courier"]
+MODES = ["Air", "Land", "Sea"]
+TANGO_MODULES = ["Air Import", "Air Export", "Land Import/Export", "Sea Import", "Sea Export"]
+# Other spellings found in reports and old trackers -> the value used in the tool
+MODE_ALIASES = {"air": "Air", "air freight": "Air", "airfreight": "Air", "by air": "Air",
+                "land": "Land", "road": "Land", "road freight": "Land", "truck": "Land", "trucking": "Land",
+                "rail": "Land", "ftl": "Land", "ltl": "Land", "cross border": "Land",
+                "sea": "Sea", "ocean": "Sea", "ocean freight": "Sea", "sea freight": "Sea", "seafreight": "Sea",
+                "fcl": "Sea", "lcl": "Sea", "by sea": "Sea",
+                "courier": "Air", "express": "Air", "air courier": "Air"}
+
+
+def norm_mode(raw):
+    """'Ocean' -> 'Sea', 'Road' -> 'Land'; values already in MODES stay; anything else is returned as given."""
+    v = " ".join(str(raw or "").split())
+    return MODE_ALIASES.get(v.lower(), v)
+
+
+def norm_tango_module(raw, mode=""):
+    """'AIR EXPORT', 'Ocean import', 'AE', 'Land' -> the TANGO_MODULES value. A bare 'Import' / 'Export'
+    uses the Mode (Air + Export -> Air Export). Anything else is returned as given."""
+    v = " ".join(str(raw or "").replace("-", " ").replace("_", " ").split()).lower()
+    if not v:
+        return ""
+    short = {"ai": "Air Import", "ae": "Air Export", "si": "Sea Import", "se": "Sea Export",
+             "oi": "Sea Import", "oe": "Sea Export", "li": "Land Import/Export", "le": "Land Import/Export"}
+    if v in short:
+        return short[v]
+    words = v.replace("/", " ").split()
+    way = "Import" if "import" in words or "imp" in words else "Export" if "export" in words or "exp" in words else ""
+    m = next((MODE_ALIASES[w] for w in words if w in MODE_ALIASES), "") or norm_mode(mode)
+    if m == "Land" and (way or "land" in words or len(words) == 1):
+        return "Land Import/Export"
+    if m in ("Air", "Sea") and way:
+        return f"{m} {way}"
+    return " ".join(str(raw).split())
 
 
 def F(key, label, group, type="text", options=None, formula=False, pattern=None, hint=None, **extra):
@@ -147,7 +181,7 @@ FIELDS = [
     F("lane_id", "Lane ID (CTN)", "tango_source", required="always"),
     F("mode", "Mode", "tango_source", "select", MODES),
     # Tango Retrieval
-    F("tango_module", "Tango Module", "tango_retrieval"),
+    F("tango_module", "Tango Module", "tango_retrieval", "select", TANGO_MODULES, strict=False),
     F("file_type", "File Type (over / Standard)", "tango_retrieval", "select", FILE_TYPES),
     F("last_pod_atd", "Last POD / ATD (over)", "tango_retrieval", "date"),
     F("last_ath", "Last ATH", "tango_retrieval", "date"),

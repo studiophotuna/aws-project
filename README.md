@@ -78,6 +78,10 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   report); without it BWC is **calculated** from the rule on **Admin > BWC rule** (default: Last POD / ATD + 90 days;
   the start date and number of days can be changed) and the task page shows how each BWC was worked out.
   PIC, WL Date and Week fill when a task is allocated.
+- **Mode** is Air / Land / Sea and **Tango Module** is a drop-down: Air Import, Air Export, Land Import/Export,
+  Sea Import, Sea Export. Other spellings in imported files are converted (Ocean -> Sea, Road/Truck -> Land,
+  Courier -> Air; "AIR EXPORT", "AE", or "Export" with Mode Air -> Air Export); existing tasks are converted at start-up.
+  A module that can't be worked out (e.g. just "Air") is kept as it is and shown in the drop-down until it is changed.
 - **Import a tracker file** (CSV or .xlsx in the tracker layout); headers are matched to column names; optional update of existing tasks by HAWB / Project ID / etc.
   For an Excel file, choosing it lists its sheets and you pick the sheet to import before uploading (the one that looks like
   the tracker is suggested).

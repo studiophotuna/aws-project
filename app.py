@@ -27,7 +27,7 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
-from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required
+from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module
 from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
 from formulas import SLA_RULE, set_sla_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
@@ -86,6 +86,17 @@ def create_app(test_config=None):
             # Posting Month is now the month number, as in the tracker.
             if d.get("posting_month") in MONTHS:
                 t.data = {**d, "posting_month": str(MONTHS.index(d["posting_month"]) + 1)}
+                d = t.data or {}
+            # Mode is Air / Land / Sea and Tango Module uses the five module names (Ocean -> Sea, Road -> Land).
+            fix = {}
+            if d.get("mode") and norm_mode(d["mode"]) != d["mode"]:
+                fix["mode"] = norm_mode(d["mode"])
+            if d.get("tango_module"):
+                tm = norm_tango_module(d["tango_module"], fix.get("mode") or d.get("mode", ""))
+                if tm != d["tango_module"]:
+                    fix["tango_module"] = tm
+            if fix:
+                t.data = {**d, **fix}
         # Refresh calculated columns (BWC rule, built-in airport/country table)
         rule = db.session.get(AppSetting, "bwc_rule")
         set_bwc_rule(rule.value if rule else None)
@@ -283,6 +294,10 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
             raw = names.get(raw.lower(), raw.lstrip("0") or raw)
             if raw.endswith(".0"):
                 raw = raw[:-2]
+        if key == "mode" and raw:
+            raw = norm_mode(raw)
+        elif key == "tango_module" and raw:
+            raw = norm_tango_module(raw, values.get("mode") or data.get("mode", ""))
         if f.get("pattern") and raw and not re.fullmatch(f["pattern"], raw.removesuffix(".0")):
             (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not valid ({f['hint']})")
             continue

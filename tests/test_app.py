@@ -803,3 +803,24 @@ def test_tracker_import_choose_sheet(client):
     assert b"Import done: 2 created" in r.data
     page = client.get("/tasks").get_data(as_text=True)
     assert "SH-1" in page and "SH-2" in page and "OLD-1" not in page
+
+
+def test_mode_and_tango_module_values(client):
+    """Mode is Air / Land / Sea and Tango Module one of five; other spellings from files are converted."""
+    from fields import FIELD_BY_KEY, MODES, TANGO_MODULES
+    assert MODES == ["Air", "Land", "Sea"]
+    assert TANGO_MODULES == ["Air Import", "Air Export", "Land Import/Export", "Sea Import", "Sea Export"]
+    assert FIELD_BY_KEY["tango_module"]["type"] == "select"
+    login(client, "admin", "ChangeMe123!")
+    tok = csrf(client, "/import")
+    body = "STT,HAWB,Mode,Tango Module\nM-1,HM1,Ocean,Export\nM-2,HM2,Road,Import\nM-3,HM3,AIR,AIR IMPORT\nM-4,HM4,Sea,SE\n"
+    r = client.post("/import", data={"csrf": tok, "file": (io.BytesIO(body.encode()), "t.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done: 4 created" in r.data
+    from models import Task
+    with client.app.app_context():
+        got = {t.data["stt"]: (t.data["mode"], t.data["tango_module"]) for t in Task.query.all()}
+    assert got == {"M-1": ("Sea", "Sea Export"), "M-2": ("Land", "Land Import/Export"),
+                   "M-3": ("Air", "Air Import"), "M-4": ("Sea", "Sea Export")}
+    page = client.get("/tasks/new").get_data(as_text=True)
+    assert '<option value="Land Import/Export"' in page and '<option value="Sea"' in page and "Ocean" not in page
