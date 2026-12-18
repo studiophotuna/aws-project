@@ -10,7 +10,7 @@
     <a class="button primary block" href="{{ url_for('login') }}">Back to log in</a>
     <div class="auth-foot">DSV GBS - AWS · Billing Control Tower</div>
   </div>
-  <div class="auth-art">{% include "_illustration.html" %}</div>
+  <div class="auth-art" aria-hidden="true"><img src="{{ url_for('static', filename='login-photo.webp') }}" alt="" width="896" height="1024"></div>
 </div>
 <footer class="site-foot">© {{ year }} DSV GBS - AWS</footer>
 {% endblock %}

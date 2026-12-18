@@ -405,3 +405,17 @@ label.missing input, label.missing select, label.missing textarea { border-color
 label.missing .lab { color: var(--red); }
 .step .step-missing { margin: 0 0 16px; }
 .stepper button.needs .cnt { color: var(--red); }
+
+/* Login photo: bottom-right, fading into a background gradient taken from the photo's sky */
+body.auth { background: linear-gradient(115deg, #f6f9fe 0%, #eaf2fe 45%, #d4e7fc 100%) fixed; }
+body.auth .auth-wrap { position: relative; max-width: none; margin: 0; }
+.auth-card { position: relative; z-index: 1; }
+.auth-art { position: absolute; right: 0; bottom: 0; top: 0; z-index: 0; display: flex; align-items: flex-end; justify-content: flex-end; pointer-events: none; }
+.auth-art img { display: block; height: 100%; width: auto; max-width: 68vw; object-fit: cover; object-position: right bottom;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36%), linear-gradient(to bottom, transparent 0, #000 22%);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent 0, #000 36%), linear-gradient(to bottom, transparent 0, #000 22%); mask-composite: intersect; }
+@media (max-width: 860px) {
+  .auth-art { position: static; order: 1; width: calc(100% + 2 * max(5vw, 16px)); max-width: none; margin: -20px calc(-1 * max(5vw, 16px)) -40px; }
+  .auth-art img { width: 100%; height: auto; max-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 25%); mask-image: linear-gradient(to bottom, transparent 0, #000 25%); }
+}
