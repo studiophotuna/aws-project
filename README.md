@@ -12,7 +12,11 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | See all tasks, allocate, create/import tasks, edit Tango columns | ✓ | ✓ | | |
 | Manage users and location lookup, delete tasks | ✓ | | | |
 
-- **Task allocation**: admin ticks tasks, picks a PIC and WL Date, and allocates in bulk. Workload summary per PIC on the dashboard.
+- **Task allocation (random first)**: the Allocate page shares the unassigned tasks (or only the ticked ones) out at
+  random, evenly, between the people picked. Everyone **online** (active in the last 15 minutes; open pages keep you
+  online, logging out takes you offline) is picked to start with, except yourself and the Admin account; offline people
+  can't be picked. **Manual assignment** (ticked tasks to one PIC, or unassign) is folded below as the secondary option.
+  Workload summary per PIC on the dashboard.
 - **Task data entry**: every tracker column, grouped exactly like the spreadsheet header:
 
 | Group | Filled by |

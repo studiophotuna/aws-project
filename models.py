@@ -64,6 +64,26 @@ class User(UserMixin, db.Model):
         return self.full_name or self.username
 
 
+class Presence(db.Model):
+    """When each user was last active. A separate table so existing databases need no change."""
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    last_seen = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+ONLINE_MINUTES = 15  # active within this many minutes = online for random allocation
+
+
+def online_ids():
+    """IDs of users seen in the last ONLINE_MINUTES (open pages ping every few minutes)."""
+    from datetime import timedelta
+    since = datetime.utcnow() - timedelta(minutes=ONLINE_MINUTES)
+    return {p.user_id for p in Presence.query.filter(Presence.last_seen >= since).all()}
+
+
+def last_seen_by_user():
+    return {p.user_id: p.last_seen for p in Presence.query.all()}
+
+
 class Task(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     pic_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)

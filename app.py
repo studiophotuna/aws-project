@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pickle
+import random
 import secrets
 import shutil
 import socket
@@ -39,7 +40,8 @@ from sources import cell_text, guess_columns, header_candidates, seen
 from places import place
 from sources import column_list, header_keys, missing_columns, set_aliases, used_columns
 from sources import HEADER_ALIASES, absent_columns, ask_columns, exact_columns, header_rows
-from models import ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, SourceHeaders, Task, User, db
+from models import (ONLINE_MINUTES, ROLES, Announcement, AppSetting, AuditLog, ColumnAlias, DestinationLookup, Presence,
+                    SourceHeaders, Task, User, db, last_seen_by_user, online_ids)
 
 STATUSES = ["Unassigned", "Open", "In Progress", "Completed"]
 
@@ -474,6 +476,26 @@ def register_routes(app):
                 "logo_url": _logo_url(app)}
 
     @app.before_request
+    def _touch_presence():
+        """Mark the signed-in user as online (written at most once a minute)."""
+        if request.endpoint == "static" or not current_user.is_authenticated:
+            return
+        now = datetime.utcnow()
+        p = db.session.get(Presence, current_user.id)
+        if p is None:
+            db.session.add(Presence(user_id=current_user.id, last_seen=now))
+        elif (now - p.last_seen).total_seconds() < 60:
+            return
+        else:
+            p.last_seen = now
+        db.session.commit()
+
+    @app.route("/ping")
+    @login_required
+    def ping():  # open pages call this every few minutes so the person stays "online"
+        return ("", 204)
+
+    @app.before_request
     def csrf_protect():
         if request.method == "POST" and not app.config.get("TESTING_NO_CSRF"):
             if request.form.get("csrf") != session.get("csrf"):
@@ -499,6 +521,8 @@ def register_routes(app):
     @app.route("/logout")
     @login_required
     def logout():
+        Presence.query.filter_by(user_id=current_user.id).delete()
+        db.session.commit()
         logout_user()
         return redirect(url_for("login"))
 
@@ -695,23 +719,15 @@ def register_routes(app):
         pics = current_user.allocate_targets()
         if request.method == "POST":
             ids = [int(i) for i in request.form.getlist("task_ids")]
-            pic_id = request.form.get("pic_id")
+            mode = request.form.get("mode") or ("manual" if "pic_id" in request.form else "random")
             wl_raw = request.form.get("wl_date", "").strip()
-            if not ids:
-                flash("Select at least one task.", "error")
-                return redirect(url_for("allocate", **request.args))
             try:
                 wl = parse_date(wl_raw) if wl_raw else date.today()
             except ValueError as e:
                 flash(str(e), "error")
                 return redirect(url_for("allocate", **request.args))
-            pic = db.session.get(User, int(pic_id)) if pic_id else None
-            if pic and pic not in pics:
-                abort(403)
-            allowed = allocation_scope(Task.query.filter(Task.id.in_(ids))).all()
-            if len(allowed) != len(set(ids)):
-                abort(403)
-            for t in allowed:
+
+            def assign(t, pic):
                 old_pic = t.pic.display_name if t.pic else ""
                 t.pic_id = pic.id if pic else None
                 t.status = ("Open" if t.status in ("Unassigned", "Completed") or not t.status else t.status) if pic else "Unassigned"
@@ -723,11 +739,58 @@ def register_routes(app):
                 recalc(t)
                 db.session.add(AuditLog(task_id=t.id, user_id=current_user.id, field="pic",
                                         old_value=old_pic, new_value=pic.display_name if pic else ""))
+
+            if mode == "random":
+                # Main way: share tasks at random, evenly, between the people picked (online by default).
+                people = [u for u in pics if str(u.id) in request.form.getlist("people")]
+                if not people:
+                    flash("Pick at least one person for the random allocation.", "error")
+                    return redirect(url_for("allocate", **request.args))
+                if ids:  # ticked tasks
+                    pool = allocation_scope(Task.query.filter(Task.id.in_(ids))).all()
+                    if len(pool) != len(set(ids)):
+                        abort(403)
+                else:    # nothing ticked: every unassigned task in the list (current filters)
+                    pool = [t for t in visible_tasks("allocate") if t.pic_id is None]
+                if not pool:
+                    flash("There are no unassigned tasks to allocate. Tick tasks to re-allocate them.", "error")
+                    return redirect(url_for("allocate", **request.args))
+                random.shuffle(pool)
+                load = {u.id: 0 for u in people}
+                share = {u.id: 0 for u in people}
+                for t in pool:  # next task goes to whoever has the fewest in this round (ties at random)
+                    low = min(load.values())
+                    pic = random.choice([u for u in people if load[u.id] == low])
+                    load[pic.id] += 1
+                    share[pic.id] += 1
+                    assign(t, pic)
+                db.session.commit()
+                split = ", ".join(f"{u.display_name} {share[u.id]}" for u in people if share[u.id])
+                flash(f"{len(pool)} task(s) allocated at random: {split}.", "success")
+                return redirect(url_for("allocate", **request.args))
+
+            # Manual assignment (secondary): ticked tasks to one chosen PIC, or unassign them.
+            if not ids:
+                flash("Tick at least one task to assign it manually.", "error")
+                return redirect(url_for("allocate", **request.args))
+            pic_id = request.form.get("pic_id")
+            pic = db.session.get(User, int(pic_id)) if pic_id else None
+            if pic and pic not in pics:
+                abort(403)
+            allowed = allocation_scope(Task.query.filter(Task.id.in_(ids))).all()
+            if len(allowed) != len(set(ids)):
+                abort(403)
+            for t in allowed:
+                assign(t, pic)
             db.session.commit()
             flash(f"{len(ids)} task(s) {'allocated to ' + pic.display_name if pic else 'unassigned'}.", "success")
             return redirect(url_for("allocate", **request.args))
         tasks = visible_tasks("allocate")
-        return render_template("allocate.html", tasks=tasks, pics=pics)
+        online = online_ids()
+        seen = last_seen_by_user()
+        people = sorted(pics, key=lambda u: (u.id not in online, u.display_name.lower()))
+        return render_template("allocate.html", tasks=tasks, pics=pics, people=people, online=online, seen=seen,
+                               unassigned=sum(1 for t in tasks if t.pic_id is None), ONLINE_MINUTES=ONLINE_MINUTES)
 
     # ---- import / export
     @app.route("/import", methods=["GET", "POST"])

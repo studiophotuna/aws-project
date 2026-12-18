@@ -718,3 +718,55 @@ def test_bwc_calculated_without_billing_ct(client):
     with client.application.app_context():
         assert get()["bwc"] == "2026-12-05" and "Billing CT" in get()["bwc_basis"]      # the real date wins
     client.post("/settings/bwc", data={"csrf": t, "base": "last_pod_atd", "days": "90"})  # back to default
+
+
+def test_random_allocation_online_people(tmp_path, monkeypatch):
+    """Random allocation is the main way: unassigned tasks are shared evenly at random between the
+    people picked; only online people (recent activity) are offered and picked by default."""
+    monkeypatch.setenv("AWS_PROJECT_NO_AUTOAPP", "1")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path/'r.db'}")
+    from datetime import datetime, timedelta
+    from app import create_app
+    from models import AuditLog, Presence, Task, User, db
+    app = create_app()
+    app.config.update(TESTING=True)
+    with app.app_context():
+        ids = {}
+        for name, role in (("lead", "team_lead"), ("a1", "associate"), ("a2", "associate"), ("a3", "associate")):
+            u = User(username=name, full_name=name.upper(), role=role); u.set_password("password1"); db.session.add(u)
+            db.session.flush(); ids[name] = u.id
+        db.session.add_all([Presence(user_id=ids["a1"], last_seen=datetime.utcnow()),
+                            Presence(user_id=ids["a2"], last_seen=datetime.utcnow()),
+                            Presence(user_id=ids["a3"], last_seen=datetime.utcnow() - timedelta(hours=3))])
+        db.session.add_all([Task(data={"stt": f"R{i}"}, status="Unassigned") for i in range(7)])
+        held = Task(data={"stt": "H1"}, status="Open", pic_id=ids["a3"]); db.session.add(held)
+        db.session.commit(); held_id = held.id
+
+    c = app.test_client()
+    c.post("/login", data={"username": "lead", "password": "password1"})
+    page = c.get("/allocate").data.decode()
+    assert "Random allocation" in page and "Manual assignment" in page
+    assert 'name="people" value="%d" checked' % ids["a1"] in page
+    assert 'name="people" value="%d" disabled' % ids["a3"] in page  # offline
+    assert "Allocate 7 unassigned task(s) at random" in page
+    tok = page.split('name="csrf" value="')[1].split('"')[0]
+    # nobody picked -> nothing happens
+    r = c.post("/allocate", data={"csrf": tok, "mode": "random"}, follow_redirects=True)
+    assert b"Pick at least one person" in r.data
+    r = c.post("/allocate", data={"csrf": tok, "mode": "random", "people": [ids["a1"], ids["a2"]]}, follow_redirects=True)
+    assert b"7 task(s) allocated at random" in r.data
+    with app.app_context():
+        got = [t.pic_id for t in Task.query.filter(Task.id != held_id).all()]
+        assert sorted([got.count(ids["a1"]), got.count(ids["a2"])]) == [3, 4]  # even split
+        assert all(t.status == "Open" and t.data.get("wl_date") for t in Task.query.filter(Task.id != held_id))
+        assert db.session.get(Task, held_id).pic_id == ids["a3"]  # held task untouched
+        assert AuditLog.query.filter_by(field="pic").count() == 7
+    # ticked tasks only (re-allocation), manual still available
+    r = c.post("/allocate", data={"csrf": tok, "mode": "random", "people": [ids["a2"]], "task_ids": [held_id]}, follow_redirects=True)
+    assert b"1 task(s) allocated at random: A2 1" in r.data
+    r = c.post("/allocate", data={"csrf": tok, "mode": "manual", "pic_id": ids["a1"], "task_ids": [held_id]}, follow_redirects=True)
+    assert b"1 task(s) allocated to A1" in r.data
+    # signing out takes you offline
+    c.get("/logout")
+    with app.app_context():
+        assert db.session.get(Presence, ids["lead"]) is None
