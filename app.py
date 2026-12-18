@@ -646,7 +646,7 @@ def register_routes(app):
             others_missing = [f for f in missing if f not in mine]
             finishing = request.form.get("finish") == "1" or task.status == "Completed"
             if finishing and mine:
-                errors = [f"{f['label']}: {REQUIRED_NOTE[f['required']].lower()}." for f in mine]
+                errors = [f"{f['label']}: {REQUIRED_NOTE[f['required']]}." for f in mine]
             if errors:
                 db.session.rollback()
                 for e in errors:
