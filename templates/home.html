@@ -58,8 +58,8 @@
   <section class="card tool">
     <h2>{{ icon('pin') }} Location lookup</h2>
     <form id="tool-dest" class="tool-form" novalidate data-find="{{ url_for('lookup_find') }}">
-      <label><input name="d" aria-label="Origin or destination" placeholder="e.g. Singapore or SIN" list="dest-list" autocomplete="off"></label>
-      <datalist id="dest-list">{% for k in lookup %}<option value="{{ k.title() }}">{% endfor %}</datalist>
+      <label><input name="d" aria-label="Origin or destination" placeholder="e.g. Singapore, SIN or Sydney" list="dest-list" autocomplete="off"></label>
+      <datalist id="dest-list">{% for k, v in lookup.items() %}<option value="{{ k if k|length == 3 else k.title() }}"{% if v.port %} label="{{ v.port }} · {{ v.country }}"{% endif %}>{% endfor %}{% for p in lookup.values()|map(attribute="port")|select|unique|sort %}<option value="{{ p }}">{% endfor %}</datalist>
       <button>Show region</button>
       <p class="tool-out" id="out-dest" hidden></p>
     </form>

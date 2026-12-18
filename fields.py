@@ -202,6 +202,8 @@ FIELDS = [
     F("country", "Country", "destination", formula=True),
     # Tango Source cannot be downloaded / Manual input only
     F("country_invoicing_date", "Country Invoicing Date", "manual_only", "date"),
+    F("country_invoicing_date_2", "Country Invoicing Date 2", "manual_only", "date", pair="country_invoicing_date",
+      hint="Optional: only when the country used two invoice dates"),
     F("invoicing_partner_name", "Invoicing Partner Name", "manual_only", source="import"),  # from Billing CT
     F("invoicing_partner_id", "Invoicing Partner ID", "manual_only", source="import"),
     F("sg_ct_debtor_code", "SG CT Debtor code", "manual_only"),
@@ -209,6 +211,8 @@ FIELDS = [
     F("document_number", "Document Number (IP number)", "manual_only", required="billed"),
     F("reference_document_number", "Reference document number", "manual_only"),
     F("document_date", "Document Date", "manual_only", "date"),
+    F("document_date_2", "Document Date 2", "manual_only", "date", pair="document_date",
+      hint="Optional: only when there are two document dates"),
     F("posting_month", "Posting Month Drop down", "manual_only", "select", MONTH_NUMBERS),
     F("posting_year", "Posting Year", "manual_only", "number"),
     F("amount_billed_by_country", "Amount Billed by country", "manual_only", "number", required="billed"),
@@ -223,6 +227,10 @@ FIELDS = [
 
 FIELD_BY_KEY = {f["key"]: f for f in FIELDS}
 DATE_KEYS = {f["key"] for f in FIELDS if f["type"] == "date"}
+# Optional second dates ("Country Invoicing Date 2") are not tracker columns of their own: the Excel / CSV
+# output shows them in the first date's column as "Date 1 - Date 2", and an import splits that back.
+SHEET_FIELDS = [f for f in FIELDS if not f.get("pair")]
+SECOND_DATE = {f["pair"]: f["key"] for f in FIELDS if f.get("pair")}
 
 # Dates may also be "NA" (not applicable), as in the tracker.
 NA_VALUES = {"NA", "N/A", "N.A."}

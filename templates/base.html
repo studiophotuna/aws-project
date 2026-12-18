@@ -83,6 +83,7 @@ try { if (localStorage.getItem("navCollapsed") !== "1") document.body.classList.
   </main>
 </div>
 <script src="{{ url_for('static', filename='shell.js') }}"></script>
+<script src="{{ url_for('static', filename='datepicker.js') }}"></script>
 {% else %}
 <main>
   {% with msgs = get_flashed_messages(with_categories=true) %}

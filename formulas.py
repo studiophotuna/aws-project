@@ -3,6 +3,7 @@
 The exact business rules were not specified yet, so each formula below is a
 clearly-marked assumption that can be changed in one place.
 """
+import re
 from datetime import date, datetime, timedelta
 
 from places import place
@@ -22,12 +23,42 @@ def parse_date(value):
     if isinstance(value, date):
         return value
     s = str(value).strip()
-    for fmt in ("%d/%m/%Y", "%d,%m,%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
+    for fmt in ("%d/%m/%Y", "%d,%m,%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S",
+                "%m/%d/%Y"):  # last: US month-first, only when the day-first reading is impossible (10/16/2026)
         try:
             return datetime.strptime(s, fmt).date()
         except ValueError:
             continue
     raise ValueError(f"'{s}' is not a valid date (use DD/MM/YYYY)")
+
+
+_DMY = re.compile(r"(\d{1,2})[/.,-](\d{1,2})[/.,-](\d{4})")
+_RANGE = re.compile(r"\s+(?:-|–|to|&|and)\s+|\s*[;|]\s*|\s+/\s+", re.I)
+
+
+def split_date_range(value):
+    """'10/16/2026 - 10/14/2026' (a country that uses two invoice dates) -> [date, date].
+    Returns None when the value is not two dates. Both dates are read the same way: if either one can
+    only be month-first (a 2nd number above 12) both are read MM/DD/YYYY, otherwise DD/MM/YYYY."""
+    parts = [p.strip() for p in _RANGE.split(str(value or "").strip()) if p.strip()]
+    if len(parts) != 2:
+        return None
+    m = [_DMY.fullmatch(p) for p in parts]
+    if all(m) and any(int(x.group(2)) > 12 for x in m) and not any(int(x.group(1)) > 12 for x in m):
+        try:
+            return [date(int(x.group(3)), int(x.group(1)), int(x.group(2))) for x in m]
+        except ValueError:
+            return None
+    try:
+        return [parse_date(p) for p in parts]
+    except ValueError:
+        return None
+
+
+def date_pair_text(first, second):
+    """'16/10/2026 - 14/10/2026' for a field and its optional second date (Excel / CSV output)."""
+    a, b = (fmt_date(parse_date(v)) if v and str(v).upper() != "NA" else (v or "") for v in (first, second))
+    return f"{a} - {b}" if a and b else (a or b)
 
 
 def fmt_date(d):
@@ -38,8 +69,27 @@ def find_location(value, location_lookup):
     """Region / abbreviation / country for an origin or destination value.
     The team's Location lookup table wins; otherwise the built-in table reads
     airport codes (SIN, NRT...), ISO codes and country names."""
-    key = (value or "").strip().upper()
-    return (location_lookup.get(key) or place(key)) if key else {}
+    key = " ".join((value or "").split()).upper()
+    if not key:
+        return {}
+    hit = location_lookup.get(key) or place(key)
+    if hit:
+        return hit
+    # Port / airport name from the Location lookup (Port column): "Sydney", "Tokyo Narita", "Bali"
+    names = {}
+    for code, row in location_lookup.items():
+        port = " ".join(str(row.get("port") or "").split()).upper()
+        if not port:
+            continue
+        names.setdefault(port, row)
+        plain = re.sub(r"\s*\(.*?\)", "", port).strip()       # "DENPASAR (BALI)" -> "DENPASAR"
+        names.setdefault(plain, row)
+        for inner in re.findall(r"\((.*?)\)", port):          # ... and "BALI"
+            names.setdefault(inner.strip(), row)
+    if key in names:
+        return names[key]
+    starts = {id(r): r for p, r in names.items() if p.startswith(key + " ") or p.split(" ")[0] == key}
+    return next(iter(starts.values())) if len(starts) == 1 else {}  # "Tokyo" matches two airports: no guess
 
 
 def apply_formulas(data, location_lookup, today=None):

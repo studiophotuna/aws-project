@@ -25,10 +25,11 @@ from openpyxl.styles.differential import DifferentialStyle
 from openpyxl.utils import get_column_letter
 
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
-                    COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
+                    COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS, SHEET_FIELDS, SECOND_DATE,
                     editable_by, readonly_note)
 from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module, MODULE_MODE, is_blank_marker
 from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
+from formulas import date_pair_text, split_date_range
 from formulas import SLA_RULE, set_sla_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
 from sources import detect as detect_source
@@ -294,6 +295,15 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
                     "STT is the identifier, so only the first entered task is kept."]
     from_import = warnings is not None
     changed = False
+    # Two dates in one cell ("10/16/2026 - 10/14/2026": the country used two invoice dates) go to the
+    # field and its optional second date (Country Invoicing Date 2), as our Excel output writes them.
+    for key, key2 in SECOND_DATE.items():
+        pair = split_date_range(values.get(key)) if key in values else None
+        if pair:
+            values = {k: values.get(k) for k in values.keys()}
+            values[key] = pair[0].isoformat()
+            if not str(values.get(key2) or "").strip():
+                values[key2] = pair[1].isoformat()
     for f in FIELDS:
         key = f["key"]
         # auto fields (GBS Inv Date) are read only on the form but an import may fill them
@@ -1224,9 +1234,11 @@ def register_routes(app):
         if request.args.get("format") == "csv":
             buf = io.StringIO()
             w = csv.writer(buf)
-            w.writerow([sheet_header(f) for f in FIELDS])
+            w.writerow([sheet_header(f) for f in SHEET_FIELDS])
             for t in tasks:
-                w.writerow([display_value(f["key"], (t.data or {}).get(f["key"])) for f in FIELDS])
+                d = t.data or {}
+                w.writerow([date_pair_text(d.get(f["key"]), d.get(SECOND_DATE[f["key"]])) if f["key"] in SECOND_DATE
+                            else display_value(f["key"], d.get(f["key"])) for f in SHEET_FIELDS])
             return send_file(io.BytesIO(buf.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True,
                              download_name=f"aws_project_{date.today():%Y%m%d}.csv")
         wb = Workbook()
@@ -1376,7 +1388,7 @@ def write_tracker_sheet(ws, tasks):
     one row per task from row 3, duplicate highlighting on GBS Invoice Number and STT/HAWB."""
     thin = Side(style="thin", color="000000")
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    headers = [(sheet_header(f), sheet_band(f), f) for f in FIELDS]
+    headers = [(sheet_header(f), sheet_band(f), f) for f in SHEET_FIELDS]
     for col, (text, band, f) in enumerate(headers, start=1):
         fill, colour = SHEET_STYLE[band]
         if f and f["key"] in SHEET_YELLOW:
@@ -1389,10 +1401,11 @@ def write_tracker_sheet(ws, tasks):
     ws.row_dimensions[2].height = 105
     for r, t in enumerate(tasks, start=3):
         d = t.data or {}
-        values = [_cell(f, d.get(f["key"])) for f in FIELDS]
+        values = [date_pair_text(d.get(f["key"]), d.get(SECOND_DATE[f["key"]])) if d.get(SECOND_DATE.get(f["key"], ""))
+                  else _cell(f, d.get(f["key"])) for f in SHEET_FIELDS]  # "Date 1 - Date 2" when there are two
         for col, v in enumerate(values, start=1):
             c = ws.cell(row=r, column=col, value=v)
-            key = FIELDS[col - 1]["key"] if col <= len(FIELDS) else None
+            key = SHEET_FIELDS[col - 1]["key"] if col <= len(SHEET_FIELDS) else None
             if key == "priority" and v in SLA_COLOUR:  # SLA alert colour
                 c.fill = PatternFill("solid", fgColor=SLA_COLOUR[v])
                 c.font = Font(name="Arial", size=10, bold=True, color="000000" if v == "Priority" else "FFFFFF")
@@ -1406,12 +1419,12 @@ def write_tracker_sheet(ws, tasks):
                 c.number_format = "0"
     for letter, width in SHEET_WIDTHS.items():
         ws.column_dimensions[letter].width = width
-    for i, f in enumerate(FIELDS, start=1):  # DD/MM/YYYY needs a little more room than the sample's short dates
+    for i, f in enumerate(SHEET_FIELDS, start=1):  # DD/MM/YYYY needs a little more room than the sample's short dates
         if f["type"] == "date":
             dim = ws.column_dimensions[get_column_letter(i)]
             dim.width = max(dim.width or 0, 10.7)
     last = max(3, len(tasks) + 2)
-    col = {f["key"]: get_column_letter(i) for i, f in enumerate(FIELDS, start=1)}
+    col = {f["key"]: get_column_letter(i) for i, f in enumerate(SHEET_FIELDS, start=1)}
     red = DifferentialStyle(font=Font(color="9C0006"), fill=PatternFill(bgColor="FFC7CE"))
     for rng in (f"{col['gbs_invoice_number']}2:{col['gbs_invoice_number']}{last}", f"{col['stt']}2:{col['hawb']}{last}"):
         rule = Rule(type="duplicateValues", dxf=red)

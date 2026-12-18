@@ -32,7 +32,13 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
 | Possible formula based on Origin (Origin Region, Origin Country Abbreviation, Origin Country Name — added after Coupa Comments) | calculated from the same Location lookup table, using Origin country |
 | Tango Source cannot be downloaded / Manual input only | PIC |
 
-- Dates are entered and shown as **DD/MM/YYYY**.
+- Dates are entered and shown as **DD/MM/YYYY**. Clicking a date field opens a small **calendar** (month arrows,
+  Today, Clear) that fills the date in that format; typing still works, and Escape or a click outside closes it.
+  Imported dates that can only be month-first (10/16/2026) are read as MM/DD/YYYY.
+- **Two invoice dates:** some countries use two. *Country Invoicing Date 2* and *Document Date 2* are optional fields
+  next to the first date. A cell like `10/16/2026 - 10/14/2026` in an imported file fills both (if either date can only
+  be month-first, both are read MM/DD/YYYY; otherwise DD/MM/YYYY). The Excel / CSV output keeps the tracker's one
+  column and writes `16/10/2026 - 14/10/2026` there, which imports back into the two fields.
 - **Priority (SLA)** is calculated from the days since Last POD / ATD (to today, or to the GBS Inv Date once billed):
   On time (GREEN, up to 10 days), Priority (AMBER, >10), High Priority (RED, >14), 1st Escalation (WARNING BWC, >70),
   2nd Escalation (BWC, >80), 3rd Escalation (BEYOND BWC, >90). The day limits are set on **BWC & SLA rules**.
@@ -80,6 +86,8 @@ A Python (Flask) web app for allocating AWS billing tasks to PICs and capturing 
   The team's **port list** (45 ports: Country Code, Country, Port, 3-Letter Code, e.g. AU · Australia · Sydney · SYD) is
   added to the Location lookup once, with the Port name shown there and in the Home location tool; rows you edit or
   delete are left as you set them.
+  The lookup also finds a row by its **Port name** ("Sydney", "Tokyo Narita", "Bali", "Phnom Penh"), for the Home tool and for
+  Origin / Destination country on tasks. A name that fits two airports ("Tokyo", "Seoul") is not guessed.
   PIC, WL Date and Week fill when a task is allocated.
 - **Mode** is Air / Land / Sea and **Tango Module** is a drop-down: Air Import, Air Export, Land Import/Export,
   Sea Import, Sea Export. Other spellings in imported files are converted (Ocean -> Sea, Road/Truck -> Land,

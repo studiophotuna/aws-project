@@ -198,7 +198,7 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     import io
     from openpyxl import load_workbook
     from app import create_app
-    from fields import FIELDS, sheet_header
+    from fields import FIELDS, SHEET_FIELDS, sheet_header
     from app import remove_duplicate_stts as app_remove_dups
     from models import Task, db
     app = create_app()
@@ -218,11 +218,11 @@ def test_export_tracker_layout(tmp_path, monkeypatch):
     c.post("/login", data={"username": "admin", "password": "ChangeMe123!"})
     ws = load_workbook(io.BytesIO(c.get("/export").data)).active
     assert ws["A1"].value is None                                   # blank first row, headers in row 2
-    assert [x.value for x in ws[2]] == [sheet_header(f) for f in FIELDS]   # no Duplicate check / date Inserted
+    assert [x.value for x in ws[2]] == [sheet_header(f) for f in SHEET_FIELDS]   # no Duplicate check / date Inserted
     assert ws["A2"].fill.fgColor.rgb.endswith("CAEDFB") and ws["F2"].fill.fgColor.rgb.endswith("0070C0")
     assert ws["Y3"].value == 70297011544473 and ws["Y3"].number_format == "0"
     assert ws["AL3"].value == "NA" and ws["B3"].fill.fgColor.rgb.endswith("C62828")   # SLA colour
-    assert ws.max_column == len(FIELDS) and ws.max_row == 4
+    assert ws.max_column == len(SHEET_FIELDS) and ws.max_row == 4
     assert {str(k.sqref) for k in ws.conditional_formatting._cf_rules} == {"R2:R4", "Y2:Z4"}
     # the exported file imports back cleanly (headers are recognised)
     t = c.get("/import").data.split(b'name="csrf" value="')[1].split(b'"')[0].decode()
@@ -908,3 +908,73 @@ def test_port_column_added_to_old_database(tmp_path):
         syd = DestinationLookup.query.filter_by(destination="SYD").one()
         assert syd.country == "Australia (team)" and syd.port == "Sydney"  # kept, port name added
         assert DestinationLookup.query.count() == 45
+
+
+def test_lookup_finds_port_names(client):
+    """The Location lookup also reads port names from its Port column: 'Sydney', 'Tokyo Narita', 'Bali'.
+    A name that fits two airports ('Tokyo') is not guessed."""
+    from formulas import find_location
+    from models import DestinationLookup
+    login(client, "admin", "ChangeMe123!")
+    for q, cc in (("sydney", "AU"), ("Tokyo Narita", "JP"), ("bali", "ID"), ("Denpasar", "ID"), ("Phnom Penh", "KH")):
+        assert client.get("/lookups/find?q=" + q).get_json()["country_abbreviation"] == cc, q
+    with client.app.app_context():
+        assert find_location("Tokyo", DestinationLookup.as_dict()) == {}
+    assert "Bangkok Suvarnabhumi" in client.get("/").get_data(as_text=True)  # Home tool suggestions
+    tok = csrf(client, "/import")
+    csv_text = "STT,Destination country,Origin country\nPORT-1,Kuala Lumpur,Tokyo Haneda\n"
+    client.post("/import", data={"csrf": tok, "file": (io.BytesIO(csv_text.encode()), "t.csv")},
+                content_type="multipart/form-data", follow_redirects=True)
+    from models import Task
+    with client.app.app_context():
+        d = Task.query.one().data
+    assert (d["country_abbreviation"], d["country"], d["origin_country_name"]) == ("MY", "Malaysia", "Japan")
+
+
+def test_two_invoice_dates(client):
+    """A cell with two dates ('10/16/2026 - 10/14/2026', month-first) fills the date and its optional
+    Date 2; the Excel / CSV output writes them back in one column as 'Date 1 - Date 2'."""
+    from formulas import split_date_range
+    from datetime import date
+    assert split_date_range("10/12/2026 - 10/20/2026") == [date(2026, 10, 12), date(2026, 10, 20)]  # both month-first
+    assert split_date_range("16/10/2026 - 14/10/2026") == [date(2026, 10, 16), date(2026, 10, 14)]
+    assert split_date_range("16/10/2026") is None
+    login(client, "admin", "ChangeMe123!")
+    tok = csrf(client, "/import")
+    csv_text = ("STT,Country Invoicing Date,Document Date\n"
+                "D-1,10/16/2026 - 10/14/2026,10/12/2026 - 10/20/2026\nD-2,05/11/2026,10/16/2026\n")
+    r = client.post("/import", data={"csrf": tok, "file": (io.BytesIO(csv_text.encode()), "t.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done: 2 created" in r.data, r.data
+    from models import Task
+    with client.app.app_context():
+        one, two = sorted(Task.query.all(), key=lambda t: t.id)
+        a, b = one.data, two.data
+    assert (a["country_invoicing_date"], a["country_invoicing_date_2"]) == ("2026-10-16", "2026-10-14")
+    assert (a["document_date"], a["document_date_2"]) == ("2026-10-12", "2026-10-20")
+    assert b["country_invoicing_date"] == "2026-11-05" and not b.get("country_invoicing_date_2")
+    assert b["document_date"] == "2026-10-16"
+    out = client.get("/export?format=csv").get_data(as_text=True)
+    head = out.splitlines()[0]
+    assert "Country Invoicing Date 2" not in head and "Document Date 2" not in head
+    assert "16/10/2026 - 14/10/2026" in out and "12/10/2026 - 20/10/2026" in out
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(client.get("/export").data)).active
+    cells = [c.value for c in ws[3]]
+    assert "16/10/2026 - 14/10/2026" in cells
+    # our own export imports back to the same two dates
+    from models import db
+    xl = client.get("/export").data
+    with client.app.app_context():
+        t = db.session.get(Task, one.id)
+        t.data = {k: v for k, v in t.data.items() if not k.startswith(("country_invoicing", "document_date"))}
+        db.session.commit()
+    r = client.post("/import", data={"csrf": tok, "match_on": "stt", "file": (io.BytesIO(xl), "back.xlsx")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"Import done" in r.data
+    with client.app.app_context():
+        a = db.session.get(Task, one.id).data
+    assert (a["country_invoicing_date"], a["country_invoicing_date_2"]) == ("2026-10-16", "2026-10-14")
+    assert (a["document_date"], a["document_date_2"]) == ("2026-10-12", "2026-10-20")
+    page = client.get(f"/tasks/{one.id}").get_data(as_text=True)
+    assert 'name="country_invoicing_date_2"' in page and "Optional: only when the country used two invoice dates" in page
