@@ -53,7 +53,7 @@
               {% endif %}
             {% elif f.type == 'select' %}
               <select name="{{ f.key }}"><option value=""></option>
-                {% for o in f.options %}<option value="{{ o }}" {% if value == o %}selected{% endif %}>{{ f.option_text[o] if f.option_text else o }}</option>{% endfor %}
+                {% for o in f.options %}<option value="{{ o }}" {% if value == o %}selected{% endif %}{% if f.key == 'tango_module' %} data-mode="{{ MODULE_MODE[o] }}"{% endif %}>{{ f.option_text[o] if f.option_text else o }}</option>{% endfor %}
                 {% if value and value not in f.options %}<option selected>{{ value }}</option>{% endif %}
               </select>
             {% elif f.type == 'textarea' %}

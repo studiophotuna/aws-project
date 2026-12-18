@@ -93,6 +93,12 @@ COUPA_STATUSES = ["Billed - Draft", "Billed - Pending Approval", "Billed - Appro
 FILE_TYPES = ["Over", "Standard", "Handover", "Consol House"]
 MODES = ["Air", "Land", "Sea"]
 TANGO_MODULES = ["Air Import", "Air Export", "Land Import/Export", "Sea Import", "Sea Export"]
+MODULE_MODE = {m: m.split(" ")[0] for m in TANGO_MODULES}  # "Sea Export" -> "Sea": the Mode a module belongs to
+
+
+def modules_for(mode):
+    """Tango Modules that match a Mode (all of them when no Mode is set)."""
+    return [m for m in TANGO_MODULES if not mode or MODULE_MODE[m] == mode]
 # Other spellings found in reports and old trackers -> the value used in the tool
 MODE_ALIASES = {"air": "Air", "air freight": "Air", "airfreight": "Air", "by air": "Air",
                 "land": "Land", "road": "Land", "road freight": "Land", "truck": "Land", "trucking": "Land",

@@ -824,3 +824,20 @@ def test_mode_and_tango_module_values(client):
                    "M-3": ("Air", "Air Import"), "M-4": ("Sea", "Sea Export")}
     page = client.get("/tasks/new").get_data(as_text=True)
     assert '<option value="Land Import/Export"' in page and '<option value="Sea"' in page and "Ocean" not in page
+
+
+def test_tango_module_matches_mode(client):
+    """Tango Module only takes the modules of the task's Mode."""
+    from fields import modules_for
+    assert modules_for("Air") == ["Air Import", "Air Export"]
+    assert modules_for("Land") == ["Land Import/Export"]
+    assert modules_for("Sea") == ["Sea Import", "Sea Export"]
+    assert len(modules_for("")) == 5
+    login(client, "admin", "ChangeMe123!")
+    tok = csrf(client, "/import")
+    bad = "STT,HAWB,Mode,Tango Module\nX-1,HX1,Air,Sea Export\n"
+    r = client.post("/import", data={"csrf": tok, "file": (io.BytesIO(bad.encode()), "t.csv")},
+                    content_type="multipart/form-data", follow_redirects=True)
+    assert b"does not match Mode Air" in r.data and b"Nothing was imported" in r.data
+    page = client.get("/tasks/new").get_data(as_text=True)
+    assert re.search(r'value="Sea Export"\s+data-mode="Sea"', page)

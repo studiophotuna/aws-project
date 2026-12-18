@@ -146,3 +146,24 @@
   if (k >= 0) cur = k;
   show(cur);
 })();
+
+// Tango Module only offers the modules of the chosen Mode (Air -> Air Import / Air Export, Land -> Land Import/Export,
+// Sea -> Sea Import / Sea Export). Changing the Mode clears a module that no longer matches.
+(function () {
+  const mod = document.querySelector("select[name=tango_module]");
+  if (!mod) return;
+  const modeEl = () => document.querySelector("[name=mode]") ||
+    [...document.querySelectorAll("label[data-label]")].find(l => l.dataset.label === "Mode")?.querySelector("input, select");
+  const all = [...mod.options].map(o => ({ value: o.value, text: o.textContent, mode: o.dataset.mode || "" }));
+  function sync() {
+    const m = modeEl() ? modeEl().value.trim() : "", keep = mod.value;
+    const list = all.filter(o => !o.value || !m || !o.mode || o.mode === m || (o.value === keep && !o.mode));
+    mod.textContent = "";
+    list.forEach(o => { const el = new Option(o.text, o.value); if (o.mode) el.dataset.mode = o.mode; mod.add(el); });
+    mod.value = list.some(o => o.value === keep) ? keep : "";
+    if (mod.value !== keep) mod.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  const m = modeEl();
+  if (m) m.addEventListener("change", sync);
+  sync();
+})();

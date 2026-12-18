@@ -27,7 +27,7 @@ from openpyxl.utils import get_column_letter
 from fields import (MONTHS, NA_VALUES, SHEET_STYLE, SHEET_WIDTHS, SHEET_YELLOW, sheet_band, sheet_header,
                     COUPA_STATUSES, DATE_KEYS, FIELD_BY_KEY, FIELDS, GROUPS, LIST_COLUMNS, STEP_OF, STEPS,
                     editable_by, readonly_note)
-from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module
+from fields import ERROR_CODES, REQUIRED_NOTE, SLA_ALERT, SLA_COLOUR, SLA_LEVELS, missing_required, norm_mode, norm_tango_module, MODULE_MODE
 from formulas import BWC_BASES, BWC_RULE, apply_formulas, bwc_status, find_location, fmt_date, parse_date, set_bwc_rule
 from formulas import SLA_RULE, set_sla_rule
 from sources import BILLING_CT_SKIPPED, COUPA_FILL, COUPA_UPDATE, SOURCES, run_import
@@ -297,7 +297,12 @@ def set_fields(task, values, user, stamp=True, others=None, conflicts=None, warn
         if key == "mode" and raw:
             raw = norm_mode(raw)
         elif key == "tango_module" and raw:
-            raw = norm_tango_module(raw, values.get("mode") or data.get("mode", ""))
+            mode_now = norm_mode(values["mode"]) if "mode" in values else data.get("mode", "")
+            raw = norm_tango_module(raw, mode_now)
+            if mode_now and raw in MODULE_MODE and MODULE_MODE[raw] != mode_now:  # only modules of the task's Mode
+                (errors if warnings is None else warnings).append(
+                    f"Tango Module: '{raw}' does not match Mode {mode_now} (use {' or '.join(m for m, md in MODULE_MODE.items() if md == mode_now)})")
+                continue
         if f.get("pattern") and raw and not re.fullmatch(f["pattern"], raw.removesuffix(".0")):
             (errors if warnings is None else warnings).append(f"{f['label']}: '{raw}' is not valid ({f['hint']})")
             continue
@@ -499,7 +504,7 @@ def register_routes(app):
                 "STATUSES": STATUSES, "display_value": display_value,
                 "editable_by": editable_by, "bwc_status": bwc_status,
                 "SLA_ALERT": SLA_ALERT, "SLA_LEVELS": SLA_LEVELS, "REQUIRED_NOTE": REQUIRED_NOTE,
-                "ERROR_CODES": ERROR_CODES,
+                "ERROR_CODES": ERROR_CODES, "MODULE_MODE": MODULE_MODE,
                 "STEPS": STEPS, "readonly_note": readonly_note, "task_locked": task_locked, "LOCK_STATUS": LOCK_STATUS, "ROLES": ROLES, "year": date.today().year, "today_str": fmt_date(date.today()),
                 "logo_url": _logo_url(app)}
 
