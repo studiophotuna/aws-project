@@ -118,10 +118,8 @@ Good to know:
   copy a backup over `instance/aws_project.db`.
 - If the host's IP address changes after a restart, use the `http://PC-NAME:5000` address, or ask IT for a fixed IP.
 
-**Try it with dummy data:** double-click **`run_demo_windows.bat`** (Windows) or run **`./run_demo_mac_linux.sh`** (Mac/Linux).
-It opens http://localhost:5001 with 30 made-up tasks, 6 users, location lookups and announcements, kept in a separate `instance/demo.db` — your real data is not touched.
-Log in as `admin` (Admin), `sara` (Team Lead), `jane` (Specialist), `raj`, `mei` or `carlo` (Associates); every demo password is `demo1234`.
-Delete `instance/demo.db` to start the demo again from scratch.
+The app starts empty: no sample tasks, users or lookups. Data comes from your imports and from tasks you add.
+If you tried the old demo launcher, its separate `instance/demo.db` is no longer used and can be deleted.
 
 Manual start, if you prefer:
 ```bash
